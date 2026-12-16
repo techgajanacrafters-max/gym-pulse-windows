@@ -1,0 +1,10 @@
+gym_name,member_code,member_name,date,status,check_in,check_out
+GymPulse Demo,GP-1001,Aarav Sharma,2026-11-01,Present,06:12 AM,07:09 AM
+GymPulse Demo,GP-1002,Diya Khan,2026-11-01,Absent,,
+GymPulse Demo,GP-1003,Kabir Das,2026-11-01,Present,07:02 AM,08:00 AM
+GymPulse Demo,GP-1001,Aarav Sharma,2026-11-02,Absent,,
+GymPulse Demo,GP-1002,Diya Khan,2026-11-02,Present,06:40 AM,07:21 AM
+GymPulse Demo,GP-1003,Kabir Das,2026-11-02,Absent,,
+GymPulse Demo,GP-1001,Aarav Sharma,2026-11-03,Present,06:20 AM,07:18 AM
+GymPulse Demo,GP-1002,Diya Khan,2026-11-03,Present,07:00 AM,07:55 AM
+GymPulse Demo,GP-1003,Kabir Das,2026-11-03,Absent,,

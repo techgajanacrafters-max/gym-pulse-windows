@@ -1,0 +1,11 @@
+name,phone,email,plan_name,join_date,due_date,initial_payment,payment_mode
+Maya Sharma,9876501001,maya.demo@example.test,Monthly,2026-09-18,2026-10-28,500,UPI
+Arjun Nair,9876501002,arjun.demo@example.test,Quarterly,2026-08-20,2026-11-02,0,Cash
+Leena Kapoor,9876501003,leena.demo@example.test,Monthly,2026-10-02,2026-11-06,1000,UPI
+Kabir Patel,9876501004,kabir.demo@example.test,Monthly,2026-10-27,2026-11-27,1500,Card
+Sana Fernandes,9876501005,sana.demo@example.test,Quarterly,2026-08-03,2026-10-31,3500,Bank transfer
+Dev Iyer,9876501006,dev.demo@example.test,Half-yearly,2026-09-10,2026-11-20,0,Cash
+Ira Bose,9876501007,ira.demo@example.test,Yearly,2025-12-02,2026-12-02,14000,UPI
+Rohan Das,9876501008,rohan.demo@example.test,Monthly,2026-09-12,2026-10-19,0,Cash
+Nisha Khan,9876501009,nisha.demo@example.test,Monthly,2026-10-05,2026-11-04,700,UPI
+Farhan Ali,9876501010,farhan.demo@example.test,Monthly,2026-10-12,2026-11-12,0,Cash
