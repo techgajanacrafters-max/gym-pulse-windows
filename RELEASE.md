@@ -1,29 +1,18 @@
-# Android release checklist
+# GymPulse Windows release
 
-The app's Android release build now supports a private upload key. Signing
-secrets and keystores are ignored by Git; never commit either file.
+## Build
 
-1. Generate an upload key and keep a second, secure backup of the keystore:
+Install Flutter and Visual Studio with the Desktop development with C++ workload, then run:
 
-   ```powershell
-   keytool -genkeypair -v -keystore android/upload-keystore.jks -keyalg RSA -keysize 2048 -validity 10000 -alias upload
-   ```
+```powershell
+flutter pub get
+flutter build windows --release
+```
 
-2. Copy `android/key.properties.example` to `android/key.properties` and replace
-   every placeholder with the passwords and alias used when generating the key.
-   Keep `storeFile=../upload-keystore.jks` if the keystore is in `android/`.
+The runnable application is the complete `build/windows/x64/runner/Release/` directory. Keep the executable beside its DLLs and `data/` folder. Create a ZIP of that directory to distribute the app.
 
-3. Build the Play upload bundle from the project root:
+## Cloud services
 
-   ```powershell
-   flutter build appbundle --release
-   ```
+The Windows app uses Firebase Authentication, Firestore, and authenticated Cloud Functions. Member photos, gym logos, and payment QR images use short-lived R2 upload and download URLs issued by Firebase Cloud Functions. Deploy `createGymAssetUploadUrl`, `createGymAssetDownloadUrl`, and `deleteGymAsset` before enabling image changes in a new release. Login device registration and reminder actions also require their corresponding Cloud Functions.
 
-   The bundle is written to `build/app/outputs/bundle/release/app-release.aab`.
-   Without `android/key.properties`, Gradle can produce a local unsigned release
-   artifact, but it cannot be uploaded to Google Play.
-
-4. Before publishing, set the final app version in `pubspec.yaml`, verify the
-   production Firebase project and Firestore rules, add the Play App Signing
-   upload certificate in Play Console, and provide the store listing and privacy
-   policy for the app's account, member, attendance, and payment data.
+Configure the Firebase project secrets `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, and `R2_SECRET_ACCESS_KEY` through Firebase Secret Manager before deploying functions that issue R2 URLs. Never put R2 keys in the Windows app.

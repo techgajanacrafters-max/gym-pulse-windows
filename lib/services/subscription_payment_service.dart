@@ -82,7 +82,8 @@ class SubscriptionPaymentService {
     String packageName = 'Growth',
     int? amountMinor,
   }) async {
-    if (!{'monthly', 'yearly'}.contains(cycle)) {
+    if (!{'monthly', 'yearly', 'two_year'}.contains(cycle) &&
+        !RegExp(r'^years_\d+$').hasMatch(cycle)) {
       throw ArgumentError.value(cycle, 'cycle');
     }
     final enteredTransactionId = transactionId.trim();

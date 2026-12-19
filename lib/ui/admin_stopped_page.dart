@@ -66,7 +66,8 @@ class _AdminStoppedPageState extends State<AdminStoppedPage>
 
   Future<void> _contactSupport() async {
     final uri = Uri.https('wa.me', '/917502727416', {
-      'text': 'Hi GymPulse Support, my gym access was stopped by admin. Please help.',
+      'text':
+          'Hi GymPulse Support, my gym access was stopped by admin. Please help.',
     });
     try {
       final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
@@ -113,11 +114,21 @@ class _AdminStoppedPageState extends State<AdminStoppedPage>
                           Text.rich(
                             TextSpan(
                               children: [
-                                TextSpan(text: 'Gym', style: TextStyle(color: Color(0xFFF2F4F8))),
-                                TextSpan(text: 'Pulse', style: TextStyle(color: Color(0xFFFF4353))),
+                                TextSpan(
+                                  text: 'Gym',
+                                  style: TextStyle(color: Color(0xFFF2F4F8)),
+                                ),
+                                TextSpan(
+                                  text: 'Pulse',
+                                  style: TextStyle(color: Color(0xFFFF4353)),
+                                ),
                               ],
                             ),
-                            style: TextStyle(fontSize: 29, fontWeight: FontWeight.w800, letterSpacing: -.8),
+                            style: TextStyle(
+                              fontSize: 29,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: -.8,
+                            ),
                           ),
                         ],
                       ),
@@ -126,7 +137,9 @@ class _AdminStoppedPageState extends State<AdminStoppedPage>
                     AnimatedBuilder(
                       animation: _entry,
                       builder: (context, child) => Transform.scale(
-                        scale: .74 + .26 * Curves.easeOutBack.transform(_entry.value),
+                        scale:
+                            .74 +
+                            .26 * Curves.easeOutBack.transform(_entry.value),
                         child: Opacity(opacity: _entry.value, child: child),
                       ),
                       child: const _StoppedBadge(),
@@ -143,7 +156,10 @@ class _AdminStoppedPageState extends State<AdminStoppedPage>
                         return Opacity(
                           opacity: fade,
                           child: Transform.translate(
-                            offset: Offset(glitch ? math.sin(t * 800) * 2 : 0, 0),
+                            offset: Offset(
+                              glitch ? math.sin(t * 800) * 2 : 0,
+                              0,
+                            ),
                             child: Column(
                               children: [
                                 Text.rich(
@@ -169,14 +185,17 @@ class _AdminStoppedPageState extends State<AdminStoppedPage>
                                   textAlign: TextAlign.center,
                                   style: TextStyle(
                                     color: const Color(0xFFF5F7FC),
-                                    fontSize: (constraints.maxWidth < 430 ? 31 : 42),
+                                    fontSize: (constraints.maxWidth < 430
+                                        ? 31
+                                        : 42),
                                     fontWeight: FontWeight.w900,
                                     height: .98,
                                     letterSpacing: 1.2,
                                     shadows: [
                                       Shadow(
-                                        color: const Color(0xFFFF3046)
-                                            .withValues(alpha: glitch ? .85 : .16),
+                                        color: const Color(
+                                          0xFFFF3046,
+                                        ).withValues(alpha: glitch ? .85 : .16),
                                         blurRadius: glitch ? 18 : 10,
                                       ),
                                     ],
@@ -288,10 +307,18 @@ class _StoppedBadge extends StatelessWidget {
             ],
           ),
         ),
-        const Icon(Icons.fitness_center_rounded, size: 34, color: Color(0xFFD9DFEA)),
+        const Icon(
+          Icons.fitness_center_rounded,
+          size: 34,
+          color: Color(0xFFD9DFEA),
+        ),
         Transform.rotate(
           angle: math.pi / 4,
-          child: Container(width: 7, height: 94, color: const Color(0xFFFF394B)),
+          child: Container(
+            width: 7,
+            height: 94,
+            color: const Color(0xFFFF394B),
+          ),
         ),
       ],
     ),
@@ -320,7 +347,11 @@ class _ExhaustedScene extends StatelessWidget {
         border: Border.all(color: const Color(0xFF293246)),
         borderRadius: BorderRadius.circular(22),
         boxShadow: const [
-          BoxShadow(color: Color(0x55000000), blurRadius: 30, offset: Offset(0, 14)),
+          BoxShadow(
+            color: Color(0x55000000),
+            blurRadius: 30,
+            offset: Offset(0, 14),
+          ),
         ],
       ),
       child: AnimatedBuilder(
@@ -330,7 +361,8 @@ class _ExhaustedScene extends StatelessWidget {
           final effort = _smoothBand(t, .16, .32);
           final drop = _smoothBand(t, .36, .405);
           final settle = _smoothBand(t, .405, .51);
-          final breath = math.sin((t - .62) * math.pi * 8) * (t > .62 ? 1.1 : 0);
+          final breath =
+              math.sin((t - .62) * math.pi * 8) * (t > .62 ? 1.1 : 0);
           final tremble = !reduceMotion && t >= .17 && t <= .40
               ? math.sin(t * math.pi * 146) * 2.2 * effort
               : 0.0;
@@ -338,7 +370,11 @@ class _ExhaustedScene extends StatelessWidget {
               ? _smoothBand(t, .39, .42) * (1 - _smoothBand(t, .50, .59))
               : 0.0;
           final dy = -effort * 4 + drop * 5 - settle * 5 + breath;
-          final scale = 1.035 + effort * .012 - drop * .012 + (t > .62 ? breath * .0008 : 0);
+          final scale =
+              1.035 +
+              effort * .012 -
+              drop * .012 +
+              (t > .62 ? breath * .0008 : 0);
           return Stack(
             fit: StackFit.expand,
             children: [
@@ -351,7 +387,6 @@ class _ExhaustedScene extends StatelessWidget {
                     fit: BoxFit.cover,
                     alignment: Alignment.bottomCenter,
                     filterQuality: FilterQuality.high,
-                    errorBuilder: (_, __, ___) => const ColoredBox(color: Color(0xFF0F172A)),
                   ),
                 ),
               ),
@@ -360,12 +395,18 @@ class _ExhaustedScene extends StatelessWidget {
                   gradient: LinearGradient(
                     begin: Alignment.topCenter,
                     end: Alignment.bottomCenter,
-                    colors: [Color(0x66394156), Color(0x00070A12), Color(0x99070A12)],
+                    colors: [
+                      Color(0x66394156),
+                      Color(0x00070A12),
+                      Color(0x99070A12),
+                    ],
                     stops: [0, .38, 1],
                   ),
                 ),
               ),
-              CustomPaint(painter: _SceneEffectsPainter(progress: t, impact: impact)),
+              CustomPaint(
+                painter: _SceneEffectsPainter(progress: t, impact: impact),
+              ),
               Positioned(
                 left: width * .355,
                 top: 4,
@@ -414,7 +455,8 @@ class _DizzySpiralPainter extends CustomPainter {
       final t = i / 90;
       final angle = t * math.pi * 4.2;
       final radius = 1.5 + t * size.width * .37;
-      final point = center + Offset(math.cos(angle) * radius, math.sin(angle) * radius);
+      final point =
+          center + Offset(math.cos(angle) * radius, math.sin(angle) * radius);
       if (i == 0) {
         path.moveTo(point.dx, point.dy);
       } else {
@@ -453,7 +495,8 @@ class _SceneEffectsPainter extends CustomPainter {
       final x = (math.sin(seed) * .5 + .5) * size.width;
       final travel = (progress * (size.height * .36) + i * 19) % size.height;
       final y = size.height - travel;
-      final alpha = (.16 + (math.cos(seed) * .5 + .5) * .28) *
+      final alpha =
+          (.16 + (math.cos(seed) * .5 + .5) * .28) *
           (y < size.height * .48 ? .55 : 1);
       canvas.drawCircle(
         Offset(x, y),
@@ -475,8 +518,10 @@ class _SceneEffectsPainter extends CustomPainter {
       );
       for (var i = 0; i < 8; i++) {
         final angle = i * math.pi / 4;
-        final start = center + Offset(math.cos(angle), math.sin(angle)) * (radius * .55);
-        final end = center + Offset(math.cos(angle), math.sin(angle)) * (radius * .9);
+        final start =
+            center + Offset(math.cos(angle), math.sin(angle)) * (radius * .55);
+        final end =
+            center + Offset(math.cos(angle), math.sin(angle)) * (radius * .9);
         canvas.drawLine(
           start,
           end,

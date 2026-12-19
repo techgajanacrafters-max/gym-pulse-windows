@@ -16,7 +16,21 @@ const gymSky = Color(0xFF0284C7); // Clean Azure
 const memberBlue = gymAccent;
 const memberNavy = Color(0xFF0F172A);
 const memberMint = Color(0xFF10B981);
-const cardC =  Color(0xFFB2A1FF);
+const cardC = Color(0xFFB2A1FF);
+
+SystemUiOverlayStyle gymPulseOverlayStyle(Brightness brightness) {
+  final dark = brightness == Brightness.dark;
+  return (dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark)
+      .copyWith(
+        statusBarColor: Colors.transparent,
+        statusBarIconBrightness: dark ? Brightness.light : Brightness.dark,
+        statusBarBrightness: dark ? Brightness.dark : Brightness.light,
+        systemNavigationBarColor: Colors.transparent,
+        systemNavigationBarIconBrightness: dark
+            ? Brightness.light
+            : Brightness.dark,
+      );
+}
 
 ThemeData buildTheme(Brightness brightness) {
   final dark = brightness == Brightness.dark;
@@ -89,9 +103,7 @@ ThemeData buildTheme(Brightness brightness) {
         fontWeight: FontWeight.w800,
         letterSpacing: -.3,
       ),
-      systemOverlayStyle: dark
-          ? SystemUiOverlayStyle.light
-          : SystemUiOverlayStyle.dark,
+      systemOverlayStyle: gymPulseOverlayStyle(brightness),
       surfaceTintColor: Colors.transparent,
       elevation: 0,
       scrolledUnderElevation: 0,

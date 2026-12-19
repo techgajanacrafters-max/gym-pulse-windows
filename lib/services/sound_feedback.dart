@@ -2,7 +2,8 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 
 import 'sound_feedback_stub.dart'
-    if (dart.library.js_interop) 'sound_feedback_web.dart' as web_sound;
+    if (dart.library.js_interop) 'sound_feedback_web.dart'
+    as web_sound;
 
 /// Plays a short audible error beep + haptic feedback on invalid/expired check-in.
 Future<void> playCheckInErrorBeep() async {
@@ -17,6 +18,8 @@ Future<void> playCheckInErrorBeep() async {
     return;
   }
   try {
-    await const MethodChannel('gympulse/dialer').invokeMethod<void>('playErrorBeep');
+    await const MethodChannel(
+      'gympulse/dialer',
+    ).invokeMethod<void>('playErrorBeep');
   } catch (_) {}
 }

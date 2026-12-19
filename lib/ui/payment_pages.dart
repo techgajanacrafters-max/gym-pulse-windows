@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -12,6 +13,7 @@ import '../main.dart' show firestoreSyncProvider, reminderProvider, showMessage;
 import 'member_pages.dart' show inr, shortDate;
 import 'admin_pages.dart' show showGymUpiQrDialog;
 import 'uiverse_controls.dart';
+import 'refresh_action.dart';
 
 class DuesPage extends ConsumerStatefulWidget {
   const DuesPage({this.standalone = false, super.key});
@@ -181,8 +183,10 @@ class DuesPageState extends ConsumerState<DuesPage> {
                 if (filter == 'Overdue' && !isOverdue) return false;
                 if (filter == 'Due soon' && isOverdue) return false;
 
-                final session = (m['training_session'] as String? ?? 'Full day').trim();
-                if (sessionFilter != 'All sessions' && session != sessionFilter) {
+                final session = (m['training_session'] as String? ?? 'Full day')
+                    .trim();
+                if (sessionFilter != 'All sessions' &&
+                    session != sessionFilter) {
                   return false;
                 }
 
@@ -199,9 +203,13 @@ class DuesPageState extends ConsumerState<DuesPage> {
                   return _balance(b).compareTo(_balance(a));
                 }
                 if (sortBy == 'Name') {
-                  return (a['name'] as String? ?? '').compareTo(b['name'] as String? ?? '');
+                  return (a['name'] as String? ?? '').compareTo(
+                    b['name'] as String? ?? '',
+                  );
                 }
-                return (a['due_date'] as String? ?? '').compareTo(b['due_date'] as String? ?? '');
+                return (a['due_date'] as String? ?? '').compareTo(
+                  b['due_date'] as String? ?? '',
+                );
               });
 
               return SliverList(
@@ -286,82 +294,6 @@ class DuesPageState extends ConsumerState<DuesPage> {
                                     letterSpacing: -.5,
                                   ),
                             ),
-                            const SizedBox(height: 12),
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 12,
-                                      vertical: 8,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: Colors.white.withValues(
-                                        alpha: .78,
-                                      ),
-                                      borderRadius: BorderRadius.circular(10),
-                                    ),
-                                    child: Row(
-                                      children: [
-                                        const Icon(
-                                          Icons.warning_amber_rounded,
-                                          size: 16,
-                                          color: Color(0xFFF87171),
-                                        ),
-                                        const SizedBox(width: 6),
-                                        Text(
-                                          '$overdueCount Overdue',
-                                          style: const TextStyle(
-                                            color: gymNight,
-                                            fontWeight: FontWeight.w700,
-                                            fontSize: 12,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 12,
-                                      vertical: 8,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color:
-                                          Theme.of(context).brightness ==
-                                              Brightness.dark
-                                          ? const Color(0xFF263449)
-                                          : Colors.white.withValues(alpha: .85),
-                                      borderRadius: BorderRadius.circular(10),
-                                    ),
-                                    child: Row(
-                                      children: [
-                                        const Icon(
-                                          Icons.schedule_rounded,
-                                          size: 16,
-                                          color: gymAmber,
-                                        ),
-                                        const SizedBox(width: 6),
-                                        Text(
-                                          '$dueSoonCount Due soon',
-                                          style: TextStyle(
-                                            color:
-                                                Theme.of(context).brightness ==
-                                                    Brightness.dark
-                                                ? gymCanvas
-                                                : gymAccent,
-                                            fontWeight: FontWeight.w700,
-                                            fontSize: 12,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
                           ],
                         ),
                       ),
@@ -383,7 +315,7 @@ class DuesPageState extends ConsumerState<DuesPage> {
                                 ? gymCanvas
                                 : gymAccent,
                           ),
-                          hintText: 'Search by name, phone or code...',
+                          hintText: 'Search Member ID, Name or Phone...',
                           hintStyle: TextStyle(
                             color:
                                 Theme.of(context).brightness == Brightness.dark
@@ -397,8 +329,8 @@ class DuesPageState extends ConsumerState<DuesPage> {
                               : const Color(0xFFEFF4FF),
                           isDense: true,
                           contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 14,
-                            vertical: 16,
+                            horizontal: 12,
+                            vertical: 8,
                           ),
                           enabledBorder: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(18),
@@ -524,109 +456,123 @@ class DuesPageState extends ConsumerState<DuesPage> {
                   // Session, Plan & Sorting Filter Dropdowns
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 4, 16, 6),
-                    child: FutureBuilder<
-                      ({
-                        Map<String, String> sessionLabels,
-                        List<Map<String, Object?>> plans,
-                      })
-                    >(
-                      future: () async {
-                        final labels = await _sessionLabelsFuture;
-                        final plansList = await _plansFuture;
-                        return (sessionLabels: labels, plans: plansList);
-                      }(),
-                      builder: (context, filterSnap) {
-                        final sessionLabels =
-                            filterSnap.data?.sessionLabels ??
-                            GymStore.defaultTrainingSessionLabels;
-                        final plansList = filterSnap.data?.plans ?? const [];
+                    child:
+                        FutureBuilder<
+                          ({
+                            Map<String, String> sessionLabels,
+                            List<Map<String, Object?>> plans,
+                          })
+                        >(
+                          future: () async {
+                            final labels = await _sessionLabelsFuture;
+                            final plansList = await _plansFuture;
+                            return (sessionLabels: labels, plans: plansList);
+                          }(),
+                          builder: (context, filterSnap) {
+                            final sessionLabels =
+                                filterSnap.data?.sessionLabels ??
+                                GymStore.defaultTrainingSessionLabels;
+                            final plansList =
+                                filterSnap.data?.plans ?? const [];
 
-                        return Row(
-                          children: [
-                            Expanded(
-                              child: GymAnimatedDropdown<String>(
-                                value: sessionFilter,
-                                labelText: 'Session',
-                                items: [
-                                  const GymDropdownOption(
-                                    value: 'All sessions',
-                                    label: 'All sessions',
+                            final sessionDropdown = GymAnimatedDropdown<String>(
+                              value: sessionFilter,
+                              labelText: 'Session',
+                              items: [
+                                const GymDropdownOption(
+                                  value: 'All sessions',
+                                  label: 'All sessions',
+                                ),
+                                ...sessionLabels.entries.map(
+                                  (entry) => GymDropdownOption(
+                                    value: entry.key,
+                                    label: entry.value,
                                   ),
-                                  GymDropdownOption(
-                                    value: 'AM',
-                                    label: sessionLabels['AM'] ?? 'AM · Morning',
+                                ),
+                              ],
+                              onChanged: (val) {
+                                if (val != null) {
+                                  setState(() => sessionFilter = val);
+                                }
+                              },
+                            );
+
+                            final planDropdown = GymAnimatedDropdown<String>(
+                              value: planFilter,
+                              labelText: 'Plan',
+                              items: [
+                                const GymDropdownOption(
+                                  value: 'All plans',
+                                  label: 'All plans',
+                                ),
+                                ...plansList.map(
+                                  (p) => GymDropdownOption(
+                                    value: p['name'] as String,
+                                    label: p['name'] as String,
                                   ),
-                                  GymDropdownOption(
-                                    value: 'PM',
-                                    label: sessionLabels['PM'] ?? 'PM · Evening',
-                                  ),
-                                  GymDropdownOption(
-                                    value: 'Full day',
-                                    label:
-                                        sessionLabels['Full day'] ?? 'Full day',
-                                  ),
-                                ],
-                                onChanged: (val) {
-                                  if (val != null) {
-                                    setState(() => sessionFilter = val);
-                                  }
-                                },
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: GymAnimatedDropdown<String>(
-                                value: planFilter,
-                                labelText: 'Plan',
-                                items: [
-                                  const GymDropdownOption(
-                                    value: 'All plans',
-                                    label: 'All plans',
-                                  ),
-                                  ...plansList.map(
-                                    (p) => GymDropdownOption(
-                                      value: p['name'] as String,
-                                      label: p['name'] as String,
-                                    ),
-                                  ),
-                                ],
-                                onChanged: (val) {
-                                  if (val != null) {
-                                    setState(() => planFilter = val);
-                                  }
-                                },
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: GymAnimatedDropdown<String>(
-                                value: sortBy,
-                                labelText: 'Sort by',
-                                items: const [
-                                  GymDropdownOption(
-                                    value: 'Due date',
-                                    label: 'Due date',
-                                  ),
-                                  GymDropdownOption(
-                                    value: 'Amount',
-                                    label: 'Highest due',
-                                  ),
-                                  GymDropdownOption(
-                                    value: 'Name',
-                                    label: 'Name A-Z',
-                                  ),
-                                ],
-                                onChanged: (val) {
-                                  if (val != null) {
-                                    setState(() => sortBy = val);
-                                  }
-                                },
-                              ),
-                            ),
-                          ],
-                        );
-                      },
-                    ),
+                                ),
+                              ],
+                              onChanged: (val) {
+                                if (val != null) {
+                                  setState(() => planFilter = val);
+                                }
+                              },
+                            );
+
+                            final sortDropdown = GymAnimatedDropdown<String>(
+                              value: sortBy,
+                              labelText: 'Sort by',
+                              items: const [
+                                GymDropdownOption(
+                                  value: 'Due date',
+                                  label: 'Due date',
+                                ),
+                                GymDropdownOption(
+                                  value: 'Amount',
+                                  label: 'Highest due',
+                                ),
+                                GymDropdownOption(
+                                  value: 'Name',
+                                  label: 'Name A-Z',
+                                ),
+                              ],
+                              onChanged: (val) {
+                                if (val != null) {
+                                  setState(() => sortBy = val);
+                                }
+                              },
+                            );
+
+                            return LayoutBuilder(
+                              builder: (context, constraints) {
+                                if (constraints.maxWidth < 450) {
+                                  return Column(
+                                    children: [
+                                      Row(
+                                        children: [
+                                          Expanded(child: sessionDropdown),
+                                          const SizedBox(width: 8),
+                                          Expanded(child: planDropdown),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 8),
+                                      sortDropdown,
+                                    ],
+                                  );
+                                }
+                                return Row(
+                                  children: [
+                                    Expanded(child: sessionDropdown),
+                                    const SizedBox(width: 8),
+                                    Expanded(child: planDropdown),
+                                    const SizedBox(width: 8),
+                                    Expanded(child: sortDropdown),
+                                  ],
+                                );
+                              },
+                            );
+                          },
+                        ),
                   ),
 
                   // Member Dues List
@@ -673,48 +619,344 @@ class DuesPageState extends ConsumerState<DuesPage> {
                       ),
                     )
                   else
-                    LayoutBuilder(
-                      builder: (context, constraints) {
-                        final width = constraints.maxWidth;
-                        final isDesktop = width > 700;
-                        final isTablet = width > 480;
-                        final crossAxisCount =
-                            isDesktop ? 3 : (isTablet ? 2 : 1);
+                    ...filteredRows.map((member) {
+                      final due = member['due_date'] as String;
+                      final balance = _balance(member);
+                      final overdue = due.compareTo(today) < 0;
+                      final memberCode = member['member_code'] as String? ?? '';
 
-                        if (crossAxisCount == 1) {
-                          return Column(
-                            children: filteredRows
-                                .map((m) =>
-                                    _buildDueCardItem(context, m, today))
-                                .toList(),
-                          );
-                        }
-
-                        return Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 16,
-                            vertical: 6,
-                          ),
-                          child: GridView.builder(
-                            shrinkWrap: true,
-                            physics: const NeverScrollableScrollPhysics(),
-                            gridDelegate:
-                                SliverGridDelegateWithFixedCrossAxisCount(
-                              crossAxisCount: crossAxisCount,
-                              mainAxisExtent: 220,
-                              crossAxisSpacing: 12,
-                              mainAxisSpacing: 12,
+                      return Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 5,
+                        ),
+                        child: GymCard(
+                          tint: overdue ? const Color(0xFFEF4444) : gymAccent,
+                          clipBehavior: Clip.antiAlias,
+                          child: Container(
+                            decoration: BoxDecoration(
+                              color:
+                                  Theme.of(context).brightness ==
+                                      Brightness.dark
+                                  ? const Color(0xFF131823)
+                                  : Colors.white,
+                              borderRadius: BorderRadius.circular(20),
+                              border: Border(
+                                right: BorderSide(
+                                  color: overdue
+                                      ? const Color(0xFFEF4444)
+                                      : gymAccent,
+                                  width: 4,
+                                ),
+                              ),
                             ),
-                            itemCount: filteredRows.length,
-                            itemBuilder: (context, i) => _buildDueCardItem(
-                              context,
-                              filteredRows[i],
-                              today,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 10,
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    MemberAvatar(
+                                      name: (member['name'] as String? ?? '')
+                                          .trim(),
+                                      photoReference:
+                                          (member['photo_url'] as String? ?? '')
+                                              .trim(),
+                                      radius: 19,
+                                      backgroundColor: overdue
+                                          ? const Color(
+                                              0xFFEF4444,
+                                            ).withValues(alpha: 0.15)
+                                          : Theme.of(context).brightness ==
+                                                Brightness.dark
+                                          ? const Color(0xFF34316B)
+                                          : const Color(0xFFE5EDFF),
+                                      foregroundColor: overdue
+                                          ? const Color(0xFFEF4444)
+                                          : Theme.of(context).brightness ==
+                                                Brightness.dark
+                                          ? Colors.white
+                                          : Colors.black,
+                                      fontSize: 15,
+                                    ),
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            '${member['name']}',
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: Theme.of(context)
+                                                .textTheme
+                                                .titleMedium
+                                                ?.copyWith(
+                                                  fontWeight: FontWeight.w800,
+                                                ),
+                                          ),
+                                          const SizedBox(height: 2),
+                                          Text(
+                                            '${member['plan_name']} · $memberCode',
+                                            style: Theme.of(
+                                              context,
+                                            ).textTheme.bodySmall,
+                                          ),
+                                          if ((member['phone'] as String? ?? '')
+                                              .isNotEmpty)
+                                            Padding(
+                                              padding: const EdgeInsets.only(
+                                                top: 2,
+                                              ),
+                                              child: Text(
+                                                '📞 ${member['phone']}',
+                                                style: TextStyle(
+                                                  fontSize: 12,
+                                                  color:
+                                                      Theme.of(
+                                                            context,
+                                                          ).brightness ==
+                                                          Brightness.dark
+                                                      ? gymCanvas
+                                                      : gymAccent,
+                                                ),
+                                              ),
+                                            ),
+                                        ],
+                                      ),
+                                    ),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 3,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color:
+                                            (overdue
+                                                    ? const Color(0xFFEF4444)
+                                                    : gymAmber)
+                                                .withValues(alpha: .14),
+                                        borderRadius: BorderRadius.circular(6),
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(
+                                            overdue
+                                                ? Icons.warning_rounded
+                                                : Icons.access_time_rounded,
+                                            size: 13,
+                                            color: overdue
+                                                ? const Color(0xFFEF4444)
+                                                : gymAmber,
+                                          ),
+                                          const SizedBox(width: 4),
+                                          Text(
+                                            overdue
+                                                ? 'Overdue'
+                                                : 'Due ${shortDate(due)}',
+                                            style: TextStyle(
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.w800,
+                                              color: overdue
+                                                  ? const Color(0xFFEF4444)
+                                                  : gymAmber,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                Divider(
+                                  height: 14,
+                                  color: Theme.of(context).dividerColor,
+                                ),
+                                if (kIsWeb)
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              'BALANCE DUE',
+                                              style: Theme.of(context)
+                                                  .textTheme
+                                                  .labelSmall
+                                                  ?.copyWith(
+                                                    letterSpacing: 1.1,
+                                                    fontWeight: FontWeight.w800,
+                                                  ),
+                                            ),
+                                            const SizedBox(height: 2),
+                                            Text(
+                                              inr(balance),
+                                              style: Theme.of(context)
+                                                  .textTheme
+                                                  .titleLarge
+                                                  ?.copyWith(
+                                                    fontWeight: FontWeight.w900,
+                                                    color:
+                                                        Theme.of(
+                                                              context,
+                                                            ).brightness ==
+                                                            Brightness.dark
+                                                        ? gymCanvas
+                                                        : gymAccent,
+                                                  ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      OutlinedButton.icon(
+                                        onPressed: () => _sendWhatsAppReminder(
+                                          member,
+                                          overdue: overdue,
+                                          balanceMinor: balance,
+                                        ),
+                                        icon: const Icon(
+                                          Icons.chat_rounded,
+                                          size: 17,
+                                        ),
+                                        label: const Text('WhatsApp'),
+                                        style: OutlinedButton.styleFrom(
+                                          foregroundColor: const Color(
+                                            0xFF128C4A,
+                                          ),
+                                          side: const BorderSide(
+                                            color: Color(0xFF25D366),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                if (kIsWeb) const SizedBox(height: 8),
+                                if (kIsWeb)
+                                  Align(
+                                    alignment: Alignment.centerRight,
+                                    child: FilledButton.tonalIcon(
+                                      onPressed: () =>
+                                          Navigator.push(
+                                            context,
+                                            MaterialPageRoute(
+                                              builder: (_) => PaymentFormPage(
+                                                memberId: member['id'] as int,
+                                              ),
+                                            ),
+                                          ).then(
+                                            (_) => ref
+                                                .read(refreshProvider.notifier)
+                                                .state++,
+                                          ),
+                                      icon: const Icon(
+                                        Icons.add_card_rounded,
+                                        size: 18,
+                                      ),
+                                      label: const Text('Receive Fee'),
+                                      style: FilledButton.styleFrom(
+                                        backgroundColor: gymDeepNavy,
+                                        foregroundColor: Colors.white,
+                                        elevation: 3,
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 18,
+                                          vertical: 15,
+                                        ),
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius: BorderRadius.circular(
+                                            16,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                if (!kIsWeb)
+                                  Row(
+                                    children: [
+                                      Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            'BALANCE DUE',
+                                            style: Theme.of(context)
+                                                .textTheme
+                                                .labelSmall
+                                                ?.copyWith(
+                                                  letterSpacing: 1.1,
+                                                  fontWeight: FontWeight.w800,
+                                                ),
+                                          ),
+                                          const SizedBox(height: 2),
+                                          Text(
+                                            inr(balance),
+                                            style: Theme.of(context)
+                                                .textTheme
+                                                .titleLarge
+                                                ?.copyWith(
+                                                  fontWeight: FontWeight.w900,
+                                                  color:
+                                                      Theme.of(
+                                                            context,
+                                                          ).brightness ==
+                                                          Brightness.dark
+                                                      ? gymCanvas
+                                                      : gymAccent,
+                                                ),
+                                          ),
+                                        ],
+                                      ),
+                                      const Spacer(),
+                                      FilledButton.tonalIcon(
+                                        onPressed: () =>
+                                            Navigator.push(
+                                              context,
+                                              MaterialPageRoute(
+                                                builder: (_) => PaymentFormPage(
+                                                  memberId: member['id'] as int,
+                                                ),
+                                              ),
+                                            ).then(
+                                              (_) => ref
+                                                  .read(
+                                                    refreshProvider.notifier,
+                                                  )
+                                                  .state++,
+                                            ),
+                                        icon: const Icon(
+                                          Icons.add_card_rounded,
+                                          size: 18,
+                                        ),
+                                        label: const Text('Receive Fee'),
+                                        style: FilledButton.styleFrom(
+                                          backgroundColor: gymDeepNavy,
+                                          foregroundColor: Colors.white,
+                                          elevation: 3,
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 18,
+                                            vertical: 15,
+                                          ),
+                                          shape: RoundedRectangleBorder(
+                                            borderRadius: BorderRadius.circular(
+                                              16,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                              ],
                             ),
                           ),
-                        );
-                      },
-                    ),
+                        ),
+                      );
+                    }),
                   const SizedBox(height: 100),
                 ]),
               );
@@ -731,203 +973,26 @@ class DuesPageState extends ConsumerState<DuesPage> {
           const GymPulsePageBackground(),
           Scaffold(
             backgroundColor: Colors.transparent,
-            appBar: AppBar(title: const Text('Fees & dues')),
+            appBar: AppBar(
+              title: const Text('Fees & dues'),
+              centerTitle: true,
+              backgroundColor: Colors.transparent,
+              elevation: 0,
+              scrolledUnderElevation: 0,
+              leading: IconButton(
+                icon: const Icon(Icons.arrow_back_rounded),
+                tooltip: 'Back',
+                onPressed: () => Navigator.of(context).pop(),
+              ),
+              actions: const [GymPulseRefreshAction()],
+            ),
             body: content,
           ),
         ],
       );
     }
+
     return content;
-  }
-
-  Widget _buildDueCardItem(
-    BuildContext context,
-    Map<String, Object?> member,
-    String today,
-  ) {
-    final due = member['due_date'] as String;
-    final balance = _balance(member);
-    final overdue = due.compareTo(today) < 0;
-    final memberCode = member['member_code'] as String? ?? '';
-
-    return GymCard(
-      margin: EdgeInsets.zero,
-      tint: overdue ? const Color(0xFFEF4444) : gymAccent,
-      clipBehavior: Clip.antiAlias,
-      child: Container(
-        decoration: BoxDecoration(
-          color: Theme.of(context).brightness == Brightness.dark
-              ? const Color(0xFF131823)
-              : Colors.white,
-          borderRadius: BorderRadius.circular(20),
-          border: Border(
-            right: BorderSide(
-              color: overdue ? const Color(0xFFEF4444) : gymAccent,
-              width: 4,
-            ),
-          ),
-        ),
-        padding: const EdgeInsets.all(14),
-        child: SingleChildScrollView(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  MemberAvatar(
-                    name: (member['name'] as String? ?? '').trim(),
-                    photoReference: ((member['photo_url']
-                                ?.toString()
-                                .trim()
-                                .isNotEmpty ==
-                            true)
-                        ? member['photo_url']!.toString().trim()
-                        : member['photo_path']?.toString().trim() ?? ''),
-                    memberCode: memberCode,
-                    radius: 20,
-                    backgroundColor: overdue
-                        ? const Color(0xFFEF4444).withValues(alpha: 0.15)
-                        : Theme.of(context).brightness == Brightness.dark
-                            ? const Color(0xFF34316B)
-                            : const Color(0xFFE5EDFF),
-                    foregroundColor:
-                        overdue ? const Color(0xFFEF4444) : gymAccent,
-                    fontSize: 15,
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '${member['name']}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context)
-                              .textTheme
-                              .titleMedium
-                              ?.copyWith(fontWeight: FontWeight.w800),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          '${member['plan_name']} · $memberCode',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style:
-                              Theme.of(context).textTheme.bodySmall?.copyWith(
-                                    color: Theme.of(context)
-                                        .colorScheme
-                                        .onSurfaceVariant,
-                                  ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: (overdue
-                              ? const Color(0xFFEF4444)
-                              : const Color(0xFFF59E0B))
-                          .withValues(alpha: .14),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Text(
-                      overdue ? 'Overdue' : 'Due soon',
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w800,
-                        color: overdue
-                            ? const Color(0xFFDC2626)
-                            : const Color(0xFFD97706),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'BALANCE DUE',
-                        style: Theme.of(context)
-                            .textTheme
-                            .labelSmall
-                            ?.copyWith(
-                              color: Theme.of(context)
-                                  .colorScheme
-                                  .onSurfaceVariant,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: .8,
-                            ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        inr(balance),
-                        style:
-                            Theme.of(context).textTheme.titleLarge?.copyWith(
-                                  fontWeight: FontWeight.w900,
-                                  color: overdue
-                                      ? const Color(0xFFEF4444)
-                                      : gymDeepNavy,
-                                ),
-                      ),
-                    ],
-                  ),
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      IconButton(
-                        tooltip: 'Send WhatsApp reminder',
-                        visualDensity: VisualDensity.compact,
-                        onPressed: () => _sendWhatsAppReminder(
-                          member,
-                          overdue: overdue,
-                          balanceMinor: balance,
-                        ),
-                        icon: const Icon(
-                          Icons.chat_bubble_outline_rounded,
-                          color: Color(0xFF10B981),
-                          size: 20,
-                        ),
-                      ),
-                      const SizedBox(width: 4),
-                      FilledButton.icon(
-                        onPressed: () => Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) =>
-                                PaymentFormPage(memberId: member['id'] as int),
-                          ),
-                        ).then(
-                          (_) => ref.read(refreshProvider.notifier).state++,
-                        ),
-                        style: FilledButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 8,
-                          ),
-                        ),
-                        icon: const Icon(Icons.payments_rounded, size: 16),
-                        label: const Text('Receive Fee'),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
   }
 }
 
@@ -1119,6 +1184,58 @@ class _PaymentsPageState extends ConsumerState<PaymentsPage> {
     }
   }
 
+  Future<void> _deletePayment(
+    GymStore store,
+    Map<String, Object?> payment,
+  ) async {
+    final paymentId = payment['id'] as int?;
+    if (paymentId == null) return;
+    final name = payment['name'] as String? ?? 'Member';
+    final amountRupees =
+        (((payment['amount_minor'] as num?)?.toInt() ?? 0) / 100)
+            .toStringAsFixed(0);
+
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        icon: const Icon(
+          Icons.delete_outline_rounded,
+          color: Color(0xFFEF4444),
+          size: 32,
+        ),
+        title: const Text('Delete payment receipt?'),
+        content: Text(
+          'Are you sure you want to permanently delete the ₹$amountRupees payment receipt for $name?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFFEF4444),
+            ),
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirm != true || !mounted) return;
+
+    try {
+      await store.deletePayment(paymentId);
+      unawaited(ref.read(firestoreSyncProvider).deleteCloudPayment(paymentId));
+      _reloadData();
+      ref.read(refreshProvider.notifier).state++;
+      if (mounted) showMessage(context, 'Payment receipt deleted.');
+    } catch (error) {
+      if (mounted) showMessage(context, 'Could not delete payment: $error');
+    }
+  }
+
   bool _inDateRange(String paidAtRaw, DateTime start, DateTime end) {
     final dt = DateTime.tryParse(paidAtRaw);
     if (dt == null) return false;
@@ -1177,6 +1294,7 @@ class _PaymentsPageState extends ConsumerState<PaymentsPage> {
             icon: const Icon(Icons.payments_outlined, size: 18),
             label: const Text('Collect fee'),
           ),
+          const GymPulseRefreshAction(),
         ],
       ),
       body: FutureBuilder<({List<Map<String, Object?>> payments, List<Map<String, Object?>> members})>(
@@ -1492,11 +1610,11 @@ class _PaymentsPageState extends ConsumerState<PaymentsPage> {
                     controller: _searchController,
                     decoration: InputDecoration(
                       prefixIcon: const Icon(Icons.search_rounded),
-                      hintText: 'Search by member, phone, receipt # or note',
+                      hintText: 'Search Member ID, Name, Phone or Receipt #',
                       isDense: true,
                       contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 12,
+                        horizontal: 12,
+                        vertical: 8,
                       ),
                       suffixIcon: searchQuery.isNotEmpty
                           ? IconButton(
@@ -1888,6 +2006,26 @@ class _PaymentsPageState extends ConsumerState<PaymentsPage> {
                                                 size: 18,
                                               ),
                                             ),
+                                            IconButton(
+                                              tooltip: 'Delete payment receipt',
+                                              visualDensity:
+                                                  VisualDensity.compact,
+                                              padding: EdgeInsets.zero,
+                                              constraints:
+                                                  const BoxConstraints.tightFor(
+                                                    width: 34,
+                                                    height: 34,
+                                                  ),
+                                              onPressed: () => _deletePayment(
+                                                store,
+                                                payment,
+                                              ),
+                                              icon: const Icon(
+                                                Icons.delete_outline_rounded,
+                                                size: 18,
+                                                color: Color(0xFFEF4444),
+                                              ),
+                                            ),
                                           ],
                                         ),
                                       ],
@@ -1977,6 +2115,8 @@ class _PaymentFormPageState extends ConsumerState<PaymentFormPage> {
   final note = TextEditingController();
   String mode = 'Cash';
   bool busy = false;
+  DateTime? _customRenewalDate;
+  bool _renewEarly = false;
 
   @override
   void dispose() {
@@ -1989,19 +2129,59 @@ class _PaymentFormPageState extends ConsumerState<PaymentFormPage> {
   Widget build(BuildContext context) {
     final store = ref.watch(gymStoreProvider);
     return Scaffold(
-      appBar: AppBar(title: const Text('Receive payment')),
+      appBar: AppBar(
+        title: const Text('Receive payment'),
+        actions: const [GymPulseRefreshAction()],
+      ),
       body: FutureBuilder<Map<String, Object?>?>(
         future: store.member(widget.memberId),
         builder: (context, s) {
           final m = s.data;
           if (m == null) return const Center(child: GymPulseLoader());
           final total = membershipCycleTotalMinor(m);
+          final renewalFeeMinor = membershipCycleTotalMinor({
+            'price_minor': m['price_minor'],
+            'admission_minor': 0,
+            'discount_minor': 0,
+            'discount_percent': m['discount_percent'],
+          });
           final balance = _balance(m);
-          final maxAllowedRupees = (balance / 100).ceil();
+          final isEarlyRenewal = balance <= 0 && _renewEarly;
+          final activeFeeMinor = isEarlyRenewal ? renewalFeeMinor : balance;
+          final maxAllowedRupees = (activeFeeMinor / 100).ceil();
 
-          // Prefill with exact pending balance if empty
+          final currentDue =
+              DateTime.tryParse((m['due_date'] as String? ?? '').trim()) ??
+              DateTime.now();
+          final today = DateTime.now();
+          final renewalBase = currentDue.isAfter(today) ? currentDue : today;
+          final durationDays = (m['duration_days'] as num?)?.toInt() ?? 30;
+          final defaultNextRenewal = renewalBase.add(
+            Duration(days: durationDays),
+          );
+          final selectedRenewalDate = _customRenewalDate ?? defaultNextRenewal;
+
+          // Prefill with exact payable fee if empty
           if (amount.text.isEmpty && maxAllowedRupees > 0) {
             amount.text = '$maxAllowedRupees';
+          }
+
+          Future<void> pickRenewalDate() async {
+            final picked = await showDatePicker(
+              context: context,
+              initialDate: selectedRenewalDate,
+              firstDate: DateTime(2020),
+              lastDate: DateTime(2035),
+            );
+            if (picked == null) return;
+            setState(() {
+              _customRenewalDate = picked;
+              if (balance <= 0) {
+                _renewEarly = true;
+                final rupees = (renewalFeeMinor / 100).ceil();
+                if (rupees > 0) amount.text = '$rupees';
+              }
+            });
           }
 
           return Form(
@@ -2015,26 +2195,89 @@ class _PaymentFormPageState extends ConsumerState<PaymentFormPage> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          m['name'] as String,
-                          style: Theme.of(context).textTheme.headlineSmall
-                              ?.copyWith(fontWeight: FontWeight.w800),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          '${m['plan_name']} · Renewal due ${shortDate(m['due_date'])}',
-                          style: Theme.of(context).textTheme.bodySmall
-                              ?.copyWith(
-                                color: Theme.of(
-                                  context,
-                                ).colorScheme.onSurfaceVariant,
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    m['name'] as String,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .headlineSmall
+                                        ?.copyWith(fontWeight: FontWeight.w800),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    '${m['plan_name']} · Renewal due ${shortDate(m['due_date'])}',
+                                    style: Theme.of(context).textTheme.bodySmall
+                                        ?.copyWith(
+                                          color: Theme.of(
+                                            context,
+                                          ).colorScheme.onSurfaceVariant,
+                                        ),
+                                  ),
+                                ],
                               ),
+                            ),
+                            IconButton(
+                              tooltip: 'Set renewal date',
+                              onPressed: pickRenewalDate,
+                              style: IconButton.styleFrom(
+                                backgroundColor: gymAccent.withValues(
+                                  alpha: .10,
+                                ),
+                                foregroundColor: gymAccent,
+                              ),
+                              icon: const Icon(Icons.event_repeat_rounded),
+                            ),
+                          ],
                         ),
+                        if (balance > 0 ||
+                            _renewEarly ||
+                            _customRenewalDate != null) ...[
+                          const SizedBox(height: 8),
+                          InkWell(
+                            borderRadius: BorderRadius.circular(8),
+                            onTap: pickRenewalDate,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 6,
+                              ),
+                              decoration: BoxDecoration(
+                                color: gymAccent.withValues(alpha: .08),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(
+                                    Icons.calendar_month_rounded,
+                                    size: 15,
+                                    color: gymAccent,
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    'Next renewal: ${DateFormat('d MMM y').format(selectedRenewalDate)}',
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                      color: gymAccent,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
                         const Divider(height: 20),
                         Row(
                           children: [
                             Text(
-                              'Plan fee: ${inr(total)}',
+                              'Plan fee: ${inr(isEarlyRenewal ? renewalFeeMinor : total)}',
                               style: TextStyle(
                                 color: Theme.of(
                                   context,
@@ -2042,6 +2285,32 @@ class _PaymentFormPageState extends ConsumerState<PaymentFormPage> {
                               ),
                             ),
                             const Spacer(),
+                            if (balance <= 0 && !_renewEarly)
+                              TextButton.icon(
+                                onPressed: () {
+                                  setState(() {
+                                    _renewEarly = true;
+                                    final rupees = (renewalFeeMinor / 100)
+                                        .ceil();
+                                    if (rupees > 0) amount.text = '$rupees';
+                                  });
+                                },
+                                style: TextButton.styleFrom(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 4,
+                                  ),
+                                  minimumSize: Size.zero,
+                                  tapTargetSize:
+                                      MaterialTapTargetSize.shrinkWrap,
+                                ),
+                                icon: const Icon(
+                                  Icons.autorenew_rounded,
+                                  size: 16,
+                                ),
+                                label: const Text('Renew'),
+                              ),
+                            const SizedBox(width: 6),
                             Container(
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 10,
@@ -2049,19 +2318,21 @@ class _PaymentFormPageState extends ConsumerState<PaymentFormPage> {
                               ),
                               decoration: BoxDecoration(
                                 color:
-                                    (balance > 0
+                                    (activeFeeMinor > 0
                                             ? const Color(0xFFEF4444)
                                             : const Color(0xFF10B981))
                                         .withValues(alpha: .14),
                                 borderRadius: BorderRadius.circular(8),
                               ),
                               child: Text(
-                                balance > 0
+                                isEarlyRenewal
+                                    ? 'Renewal: ${inr(activeFeeMinor)}'
+                                    : balance > 0
                                     ? 'Balance: ${inr(balance)}'
                                     : 'Fully paid',
                                 style: TextStyle(
                                   fontWeight: FontWeight.w800,
-                                  color: balance > 0
+                                  color: activeFeeMinor > 0
                                       ? const Color(0xFFEF4444)
                                       : const Color(0xFF10B981),
                                 ),
@@ -2082,18 +2353,18 @@ class _PaymentFormPageState extends ConsumerState<PaymentFormPage> {
                     prefixText: '₹ ',
                     helperText: maxAllowedRupees > 0
                         ? 'Maximum fee payable: ₹$maxAllowedRupees'
-                        : 'No pending dues for this cycle',
+                        : 'Tap the renewal icon above to extend plan',
                   ),
                   validator: (v) {
-                    if (balance <= 0) {
-                      return 'This membership cycle is already fully paid.';
+                    if (activeFeeMinor <= 0) {
+                      return 'Tap the renewal icon or Renew button to extend this plan.';
                     }
                     final n = int.tryParse((v ?? '').trim());
                     if (n == null || n < 1) {
                       return 'Enter an amount of at least ₹1.';
                     }
                     if (n > maxAllowedRupees) {
-                      return 'Amount cannot exceed the pending fee of ₹$maxAllowedRupees.';
+                      return 'Amount cannot exceed ₹$maxAllowedRupees.';
                     }
                     return null;
                   },
@@ -2134,7 +2405,7 @@ class _PaymentFormPageState extends ConsumerState<PaymentFormPage> {
                 ),
                 const SizedBox(height: 20),
                 FilledButton(
-                  onPressed: (busy || balance <= 0)
+                  onPressed: (busy || activeFeeMinor <= 0)
                       ? null
                       : () async {
                           if (!form.currentState!.validate()) return;
@@ -2153,6 +2424,8 @@ class _PaymentFormPageState extends ConsumerState<PaymentFormPage> {
                               amountMinor: entered * 100,
                               mode: mode,
                               note: note.text,
+                              renewalDate: _customRenewalDate,
+                              renewEarly: isEarlyRenewal,
                             );
                             await ref.read(reminderProvider).rebuildSchedule();
                             ref.read(refreshProvider.notifier).state++;

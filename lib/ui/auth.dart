@@ -15,6 +15,7 @@ import '../main.dart' show firestoreSyncProvider, showMessage;
 import '../services/firebase_account_service.dart';
 import '../services/firestore_sync_service.dart';
 import '../services/security_service.dart';
+import 'refresh_action.dart';
 
 Future<String?> requestStaffDevicePin(BuildContext context) async {
   final form = GlobalKey<FormState>();
@@ -425,8 +426,9 @@ class _AuthPortalScreenState extends ConsumerState<_AuthPortalScreen> {
     final store = ref.read(gymStoreProvider);
     final list = await store.staff();
     final profile = await store.gymProfile();
-    final currentUser =
-        Firebase.apps.isEmpty ? null : FirebaseAuth.instance.currentUser;
+    final currentUser = Firebase.apps.isEmpty
+        ? null
+        : FirebaseAuth.instance.currentUser;
     final cloudDisplayName = currentUser?.displayName;
 
     if (_usernameController.text.isEmpty) {
@@ -898,8 +900,9 @@ class _AuthPortalScreenState extends ConsumerState<_AuthPortalScreen> {
             textInputAction: TextInputAction.next,
             autocorrect: false,
             style: const TextStyle(color: Color(0xB3000000), fontSize: 16),
-            decoration:
-                _uiverseInputDecoration(hintText: 'alex_morgan or alex123'),
+            decoration: _uiverseInputDecoration(
+              hintText: 'alex_morgan or alex123',
+            ),
             validator: (v) {
               final val = (v ?? '').trim();
               if (val.length < 3) return 'Enter a username (3+ characters).';
@@ -991,22 +994,22 @@ class _AuthPortalScreenState extends ConsumerState<_AuthPortalScreen> {
     }
 
     if (enteredUser.isEmpty) {
-      _pushNotice(
-        AuthNoticeType.warning,
-        'Please enter your username.',
-      );
+      _pushNotice(AuthNoticeType.warning, 'Please enter your username.');
       return;
     }
 
     final store = ref.read(gymStoreProvider);
     final freshStaff = await store.staff();
-    final activeUsers =
-        freshStaff.where((u) => (u['enabled'] as int?) == 1).toList();
+    final activeUsers = freshStaff
+        .where((u) => (u['enabled'] as int?) == 1)
+        .toList();
     if (mounted) {
       setState(() => _localUsers = activeUsers);
     }
 
-    final matchedUser = activeUsers.cast<Map<String, Object?>?>().firstWhere((u) {
+    final matchedUser = activeUsers.cast<Map<String, Object?>?>().firstWhere((
+      u,
+    ) {
       if (u == null) return false;
       final name = (u['name'] as String? ?? '').trim().toLowerCase();
       final cleanName = name.replaceAll(RegExp(r'\s+'), '');
@@ -1026,8 +1029,8 @@ class _AuthPortalScreenState extends ConsumerState<_AuthPortalScreen> {
       // Check Firestore username directory for cross-device PIN unlock
       setState(() => _busy = true);
       try {
-        final cloudRecord =
-            await FirebaseAccountService().resolveUsernameRecord(enteredUser);
+        final cloudRecord = await FirebaseAccountService()
+            .resolveUsernameRecord(enteredUser);
         if (!mounted) return;
         final pinSalt = cloudRecord?['pinSalt'] as String?;
         final pinHash = cloudRecord?['pinHash'] as String?;
@@ -1038,9 +1041,9 @@ class _AuthPortalScreenState extends ConsumerState<_AuthPortalScreen> {
                 .trim();
         final cloudRole =
             ((cloudRecord?['role'] as String? ?? 'STAFF').toUpperCase() ==
-                    'ADMIN')
-                ? 'ADMIN'
-                : 'STAFF';
+                'ADMIN')
+            ? 'ADMIN'
+            : 'STAFF';
         final cloudUid = (cloudRecord?['uid'] as String? ?? '').trim();
 
         if (pinSalt != null &&
@@ -1259,26 +1262,24 @@ class _AuthPortalScreenState extends ConsumerState<_AuthPortalScreen> {
         );
       }
 
-      final session = Session(
-        id: 1,
-        name: preferredUsername,
-        role: 'ADMIN',
-      );
+      final session = Session(id: 1, name: preferredUsername, role: 'ADMIN');
       await store.rememberSession(session);
       if (!mounted) return;
       ref.read(sessionProvider.notifier).state = session;
       ref.read(refreshProvider.notifier).state++;
-      unawaited(_finishOwnerCloudSignup(
-        accounts: accounts,
-        store: store,
-        sync: sync,
-        gymName: gymName,
-        ownerName: ownerName,
-        username: username,
-        email: email,
-        password: password,
-        pin: pin,
-      ));
+      unawaited(
+        _finishOwnerCloudSignup(
+          accounts: accounts,
+          store: store,
+          sync: sync,
+          gymName: gymName,
+          ownerName: ownerName,
+          username: username,
+          email: email,
+          password: password,
+          pin: pin,
+        ),
+      );
     } catch (error) {
       if (mounted) {
         _pushNotice(AuthNoticeType.error, _formatCloudAuthError(error));
@@ -1338,11 +1339,9 @@ class _AuthPortalScreenState extends ConsumerState<_AuthPortalScreen> {
         ),
       ]);
       unawaited(accounts.registerUsernameMapping(gymName, email));
-      unawaited(sync.connect(
-        localRole: 'ADMIN',
-        ownerName: ownerName,
-        force: true,
-      ));
+      unawaited(
+        sync.connect(localRole: 'ADMIN', ownerName: ownerName, force: true),
+      );
     } catch (error) {
       debugPrint('GymPulse cloud signup will need retry: $error');
     }
@@ -2299,6 +2298,7 @@ class _SetupPageState extends ConsumerState<SetupPage> {
     appBar: AppBar(
       backgroundColor: Colors.transparent,
       elevation: 0,
+      actions: const [GymPulseRefreshAction()],
       leading: IconButton(
         icon: const Icon(Icons.arrow_back),
         tooltip: 'Back',
@@ -2586,11 +2586,13 @@ class _SetupPageState extends ConsumerState<SetupPage> {
 
       if (cloudUid != null) {
         final sync = ref.read(firestoreSyncProvider);
-        unawaited(sync.connect(
-          localRole: 'ADMIN',
-          ownerName: owner.text.trim(),
-          force: true,
-        ));
+        unawaited(
+          sync.connect(
+            localRole: 'ADMIN',
+            ownerName: owner.text.trim(),
+            force: true,
+          ),
+        );
       }
 
       if (mounted && navigator.canPop()) navigator.pop();

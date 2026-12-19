@@ -63,7 +63,9 @@ class _VaultToggleSwitchState extends State<VaultToggleSwitch>
       child: AnimatedBuilder(
         animation: _controller,
         builder: (context, _) {
-          final t = Curves.easeOutBack.transform(_controller.value).clamp(0.0, 1.0);
+          final t = Curves.easeOutBack
+              .transform(_controller.value)
+              .clamp(0.0, 1.0);
           final colorT = _controller.value;
           final activeColor = Color.lerp(
             const Color(0xFFF59E0B),
@@ -93,9 +95,7 @@ class _VaultToggleSwitchState extends State<VaultToggleSwitch>
                 children: [
                   Positioned.fill(
                     child: Container(
-                      decoration: const BoxDecoration(
-                        color: Color(0xFF111315),
-                      ),
+                      decoration: const BoxDecoration(color: Color(0xFF111315)),
                       child: CustomPaint(
                         painter: _VaultCircuitPainter(progress: colorT),
                       ),
@@ -303,7 +303,9 @@ class _SkyThemeToggleSwitchState extends State<SkyThemeToggleSwitch>
       child: AnimatedBuilder(
         animation: _controller,
         builder: (context, _) {
-          final t = Curves.easeOutBack.transform(_controller.value).clamp(0.0, 1.0);
+          final t = Curves.easeOutBack
+              .transform(_controller.value)
+              .clamp(0.0, 1.0);
           final colorT = _controller.value;
           final skyColor = Color.lerp(
             const Color(0xFF3D7EAE),
@@ -342,10 +344,7 @@ class _SkyThemeToggleSwitchState extends State<SkyThemeToggleSwitch>
                   Positioned(
                     left: 10,
                     top: -28 + colorT * 36,
-                    child: Opacity(
-                      opacity: colorT,
-                      child: const _SkyStars(),
-                    ),
+                    child: Opacity(opacity: colorT, child: const _SkyStars()),
                   ),
                   // Concentric halo + Sun/Moon orb
                   Positioned(
@@ -690,7 +689,9 @@ class _AnimatedCategoryDropdownState extends State<AnimatedCategoryDropdown>
                             size: 16,
                             color: isSelected
                                 ? brandBlue
-                                : Theme.of(context).colorScheme.onSurfaceVariant,
+                                : Theme.of(
+                                    context,
+                                  ).colorScheme.onSurfaceVariant,
                           ),
                           const SizedBox(width: 8),
                           Expanded(
@@ -1183,7 +1184,10 @@ class _WeakLifterPainter extends CustomPainter {
       ..lineTo(cx + 13, hipY - 8)
       ..lineTo(cx + 5, hipY - 8)
       ..close();
-    canvas.drawPath(tankSide, Paint()..color = tankShade.withValues(alpha: .35));
+    canvas.drawPath(
+      tankSide,
+      Paint()..color = tankShade.withValues(alpha: .35),
+    );
     canvas.drawPath(torsoPath, outline);
 
     // Neck
@@ -1355,12 +1359,18 @@ class _WeakLifterPainter extends CustomPainter {
     final inwardPull = strain * 1.8;
     canvas.drawLine(
       Offset(headCenter.dx - 12.5, headCenter.dy - 4.5 + droop * 1.2),
-      Offset(headCenter.dx - 4.5 + inwardPull * 0.4, headCenter.dy - 8.2 + strain * 2.5),
+      Offset(
+        headCenter.dx - 4.5 + inwardPull * 0.4,
+        headCenter.dy - 8.2 + strain * 2.5,
+      ),
       faceLine,
     );
     canvas.drawLine(
       Offset(headCenter.dx + 12.5, headCenter.dy - 4.5 + droop * 1.2),
-      Offset(headCenter.dx + 4.5 - inwardPull * 0.4, headCenter.dy - 8.2 + strain * 2.5),
+      Offset(
+        headCenter.dx + 4.5 - inwardPull * 0.4,
+        headCenter.dy - 8.2 + strain * 2.5,
+      ),
       faceLine,
     );
 
@@ -1377,7 +1387,9 @@ class _WeakLifterPainter extends CustomPainter {
       canvas.drawRRect(gritRect, Paint()..color = Colors.white);
       canvas.drawRRect(gritRect, faceLine);
     } else {
-      final lipTremble = droop > 0.3 ? math.sin(progress * math.pi * 24) * 0.6 : 0.0;
+      final lipTremble = droop > 0.3
+          ? math.sin(progress * math.pi * 24) * 0.6
+          : 0.0;
       canvas.drawArc(
         Rect.fromCenter(
           center: Offset(headCenter.dx, headCenter.dy + 13.5 + lipTremble),
@@ -1410,7 +1422,10 @@ class _WeakLifterPainter extends CustomPainter {
       final p = Paint()..color = sweatColor.withValues(alpha: alpha);
       canvas.drawOval(
         Rect.fromCenter(
-          center: Offset(headCenter.dx - 23 - t * 6, headCenter.dy - 9 + t * 10),
+          center: Offset(
+            headCenter.dx - 23 - t * 6,
+            headCenter.dy - 9 + t * 10,
+          ),
           width: 4.0,
           height: 5.8,
         ),
@@ -1517,7 +1532,11 @@ class _WeakLifterPainter extends CustomPainter {
     for (final side in [-1, 1]) {
       final plateX = cx + side * 25;
       final outerPlate = RRect.fromRectAndRadius(
-        Rect.fromCenter(center: Offset(plateX, dumbbellY), width: 11, height: 26),
+        Rect.fromCenter(
+          center: Offset(plateX, dumbbellY),
+          width: 11,
+          height: 26,
+        ),
         const Radius.circular(4.5),
       );
       final innerPlate = RRect.fromRectAndRadius(

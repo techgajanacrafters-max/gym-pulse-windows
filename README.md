@@ -1,6 +1,9 @@
 # GymPulse Windows
 
-Standalone Flutter desktop project. Dart sources are in `lib/`, Windows runner files are in `windows/`, and assets are in `assets/`.
+Flutter desktop gym membership management app for Windows.
 
 ## Build
-Install Flutter and Visual Studio with the Desktop development with C++ workload, run `flutter pub get`, then `flutter build windows --release`.
+
+Install Flutter and Visual Studio with the Desktop development with C++ workload. Run `flutter pub get` and `flutter build windows --release`. The complete runnable release is `build/windows/x64/runner/Release/`.
+
+See `RELEASE.md` for the Windows release and Firebase Cloud Functions requirements.

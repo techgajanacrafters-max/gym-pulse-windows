@@ -11,13 +11,13 @@ import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
-import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../data/gym_store.dart';
 import '../core/branding.dart' show setCustomGymLogoBytes;
 import 'r2_asset_service.dart';
+import 'firebase_callable.dart';
 
 /// Offline-first, tenant-scoped replication between SQLite and Firestore.
 /// SQLite triggers persist changes in a queue; credentials are never queued.
@@ -38,6 +38,8 @@ class FirestoreSyncService {
   Future<void> _remoteWrites = Future<void>.value();
   bool _connected = false;
   bool get isConnected => _connected;
+  final ValueNotifier<Map<String, dynamic>?> pendingAdminNotification =
+      ValueNotifier<Map<String, dynamic>?>(null);
   Completer<void>? _workspacePreparation;
   bool _flushing = false;
   String? tenantId;
@@ -62,6 +64,24 @@ class FirestoreSyncService {
 
   static String tenantPreferenceKey(String localId) =>
       'firebase.billing.tenant.$localId';
+
+  static String _readableGymDocId(String gymName, String ownerUid) {
+    final slug = gymName
+        .trim()
+        .toLowerCase()
+        .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
+        .replaceAll(RegExp(r'^-+|-+$'), '');
+    final base = slug.isEmpty
+        ? 'gym'
+        : (slug.length > 28 ? slug.substring(0, 28) : slug);
+    final cleanUid = ownerUid.replaceAll(RegExp(r'[^a-zA-Z0-9]'), '');
+    final suffix = cleanUid.length >= 4
+        ? cleanUid.substring(0, 4).toLowerCase()
+        : DateTime.now().millisecondsSinceEpoch
+              .toRadixString(36)
+              .substring(0, 4);
+    return '$base-$suffix';
+  }
 
   static DocumentReference<Map<String, dynamic>> _gymReference(
     FirebaseFirestore firestore,
@@ -147,13 +167,13 @@ class FirestoreSyncService {
     }
 
     final isNewWorkspace = !hasExistingOwnedGym;
-    resolvedTenantId ??= FirebaseFirestore.instance.collection('gyms').doc().id;
-    await prefs.setString(workspaceKey, resolvedTenantId);
-    tenantId = resolvedTenantId;
-
     final profile = await store.gymProfile();
     final rawGymName = (profile['name'] as String? ?? '').trim();
     final gymName = rawGymName.length < 2 ? 'My gym' : rawGymName;
+    resolvedTenantId ??= _readableGymDocId(gymName, ownerUid);
+    await prefs.setString(workspaceKey, resolvedTenantId);
+    tenantId = resolvedTenantId;
+
     final safeOwnerName = ownerName.trim().isEmpty ? gymName : ownerName.trim();
     final ownerEmail = FirebaseAuth.instance.currentUser?.email?.trim();
     final firestore = FirebaseFirestore.instance;
@@ -161,12 +181,13 @@ class FirestoreSyncService {
     final owner = _ownerReference(gym, ownerUid);
     final batch = firestore.batch();
     batch.set(gym, {
+      'gymId': resolvedTenantId,
       'name': gymName,
       'ownerUid': ownerUid,
       'ownerName': safeOwnerName,
       if (ownerEmail != null && ownerEmail.isNotEmpty) 'ownerEmail': ownerEmail,
-      'workspaceId': store.tenantId,
       'schemaVersion': 2,
+      'updatedAt': FieldValue.serverTimestamp(),
       if (isNewWorkspace) ...{
         'createdAt': FieldValue.serverTimestamp(),
         'trialStartedAt': Timestamp.fromDate(store.trialStartedAt.toUtc()),
@@ -687,12 +708,10 @@ class FirestoreSyncService {
     if (now - lastAttempt < const Duration(days: 1).inMilliseconds) return;
     await prefs.setInt('$key.attemptedAt', now);
     try {
-      await FirebaseFunctions.instanceFor(
-        region: 'us-central1',
-      ).httpsCallable('compactGymCloudData').call({'tenantId': tenantId});
+      await callGymFunction('compactGymCloudData', {'tenantId': tenantId});
       await prefs.setBool(key, true);
-    } catch (_) {
-      // Platform channel unavailable or offline; defer silently.
+    } catch (error) {
+      debugPrint('GymPulse legacy cloud cleanup deferred: $error');
     }
   }
 
@@ -958,25 +977,27 @@ class FirestoreSyncService {
     required String ownerUid,
   }) async {
     final firestore = FirebaseFirestore.instance;
-    final tenant = firestore.collection('gyms').doc();
+    final safeName = name.trim().length < 2 ? 'My gym' : name.trim();
+    final tenantId = _readableGymDocId(safeName, ownerUid);
+    final tenant = firestore.collection('gyms').doc(tenantId);
     final owner = tenant.collection('gym_owners').doc(ownerUid);
     final userGym = firestore
         .collection('users')
         .doc(ownerUid)
         .collection('gyms')
         .doc(tenant.id);
-    final safeName = name.trim().length < 2 ? 'My gym' : name.trim();
     final safeOwner = ownerName.trim().isEmpty ? safeName : ownerName.trim();
     final ownerEmail = FirebaseAuth.instance.currentUser?.email;
     final batch = firestore.batch();
     batch.set(tenant, {
+      'gymId': tenant.id,
       'name': safeName,
       'ownerUid': ownerUid,
       'ownerName': safeOwner,
-      if (ownerEmail != null) 'ownerEmail': ownerEmail,
-      'workspaceId': store.tenantId,
+      if (ownerEmail != null && ownerEmail.isNotEmpty) 'ownerEmail': ownerEmail,
       'schemaVersion': 2,
       'createdAt': Timestamp.fromDate(store.trialStartedAt.toUtc()),
+      'updatedAt': FieldValue.serverTimestamp(),
       'trialStartedAt': Timestamp.fromDate(store.trialStartedAt.toUtc()),
       'trialEndsAt': Timestamp.fromDate(store.trialEndsAt.toUtc()),
       'subscription': {'status': 'trial', 'package': store.selectedPackage},
@@ -1325,7 +1346,8 @@ class FirestoreSyncService {
     DocumentSnapshot<Map<String, dynamic>> snapshot,
   ) async {
     if (!snapshot.exists) return;
-    final rawControl = snapshot.data()?['adminControl'];
+    final docData = snapshot.data() ?? <String, dynamic>{};
+    final rawControl = docData['adminControl'];
     final control = rawControl is Map
         ? Map<String, dynamic>.from(rawControl)
         : <String, dynamic>{};
@@ -1337,14 +1359,65 @@ class FirestoreSyncService {
     final message = control['message']?.toString() ?? '';
     final changed =
         previousStatus != nextStatus || store.adminAccessMessage != message;
-    if (!changed) {
-      revision.value++;
-      return;
+    if (changed) {
+      await store.applyCloudAdminControl(status: nextStatus, message: message);
     }
 
-    await store.applyCloudAdminControl(status: nextStatus, message: message);
+    // Sync live subscription / trial date edits from admin web
+    final rawSub = docData['subscription'];
+    if (rawSub is Map) {
+      final sub = Map<String, dynamic>.from(rawSub);
+      final subStatus = sub['status']?.toString().toLowerCase() ?? '';
+      final pkg = sub['package']?.toString().trim() ?? 'Growth';
+      final cycle = sub['cycle']?.toString().trim() ?? 'yearly';
+      final rawEnd = sub['packageEndsAt'] ?? docData['trialEndsAt'];
+      final DateTime? endAt = rawEnd is Timestamp
+          ? rawEnd.toDate()
+          : (rawEnd is String ? DateTime.tryParse(rawEnd) : null);
+      if (subStatus == 'active' && endAt != null) {
+        await store.applyCloudPackageEntitlement(
+          package: pkg.isEmpty ? 'Growth' : pkg,
+          cycle: {'monthly', 'yearly'}.contains(cycle) ? cycle : 'yearly',
+          endsAt: endAt,
+        );
+      } else if (subStatus == 'trial') {
+        await _applyCloudTrialData({
+          ...docData,
+          if (endAt != null) 'trialEndsAt': Timestamp.fromDate(endAt),
+        });
+      }
+    } else if (docData['trialEndsAt'] != null) {
+      await _applyCloudTrialData(docData);
+    }
+
+    // Surface unread admin subscription notifications
+    final rawNotif = docData['adminNotification'];
+    if (rawNotif is Map) {
+      final notif = Map<String, dynamic>.from(rawNotif);
+      final isRead = notif['read'] == true;
+      final notifMsg = notif['message']?.toString().trim() ?? '';
+      final notifTitle =
+          notif['title']?.toString().trim() ?? 'Subscription Notice';
+      final rawSentAt = notif['sentAt'];
+      final sentKey = rawSentAt is Timestamp
+          ? '${rawSentAt.seconds}_${rawSentAt.nanoseconds}'
+          : (rawSentAt?.toString() ?? notifMsg.hashCode.toString());
+      final seenKey = store.prefs.getString(
+        'gympulse.last_admin_notif.${store.tenantId}',
+      );
+      if (!isRead && notifMsg.isNotEmpty && seenKey != sentKey) {
+        pendingAdminNotification.value = {
+          'title': notifTitle.isEmpty ? 'Subscription Notice' : notifTitle,
+          'message': notifMsg,
+          'package': notif['package']?.toString() ?? '',
+          'sentKey': sentKey,
+        };
+      }
+    }
+
     revision.value++;
-    if ((previousStatus == 'paused' || previousStatus == 'stopped') &&
+    if (changed &&
+        (previousStatus == 'paused' || previousStatus == 'stopped') &&
         nextStatus == 'active') {
       unawaited(
         Future<void>.delayed(
@@ -1360,6 +1433,25 @@ class FirestoreSyncService {
     }
   }
 
+  Future<void> acknowledgeAdminNotification(String sentKey) async {
+    pendingAdminNotification.value = null;
+    if (sentKey.isNotEmpty) {
+      await store.prefs.setString(
+        'gympulse.last_admin_notif.${store.tenantId}',
+        sentKey,
+      );
+    }
+    final workspace = tenantId;
+    if (workspace == null || workspace.isEmpty || workspace == 'local') return;
+    try {
+      await FirebaseFirestore.instance.collection('gyms').doc(workspace).update(
+        {'adminNotification.read': true},
+      );
+    } catch (_) {
+      // Staff or offline sessions still persist acknowledgement locally.
+    }
+  }
+
   Future<void> _applyCloudSubscription(
     DocumentSnapshot<Map<String, dynamic>> snapshot,
   ) async {
@@ -1368,8 +1460,8 @@ class FirestoreSyncService {
     if (rawData == null) return;
     final data = _decode(rawData);
     final status = data['status']?.toString().toLowerCase();
-    final package = data['package']?.toString();
-    if (status != 'active' || package != 'Growth') return;
+    final package = data['package']?.toString().trim() ?? 'Growth';
+    if (status != 'active' || package.isEmpty) return;
     final rawEnd =
         rawData['packageEndsAt'] ??
         rawData['currentPeriodEndsAt'] ??
@@ -1386,7 +1478,7 @@ class FirestoreSyncService {
       return;
     }
     await store.applyCloudPackageEntitlement(
-      package: 'Growth',
+      package: package,
       cycle: cycle,
       endsAt: endAt,
     );
@@ -1517,17 +1609,100 @@ class FirestoreSyncService {
   }
 
   Future<void> deleteCloudMember(int memberId) async {
+    final ownerDoc = _gymOwnerWorkspace;
+    if (ownerDoc != null) {
+      try {
+        await ownerDoc.collection('members').doc(memberId.toString()).delete();
+      } catch (e) {
+        debugPrint(
+          'GymPulse could not delete owner cloud member $memberId: $e',
+        );
+      }
+    }
     final workspace = tenantId;
     if (workspace == null || workspace.isEmpty || workspace == 'local') return;
     try {
-      final docRef = FirebaseFirestore.instance
+      await FirebaseFirestore.instance
           .collection('gyms')
           .doc(workspace)
           .collection('members')
-          .doc(memberId.toString());
-      await docRef.delete();
+          .doc(memberId.toString())
+          .delete();
     } catch (e) {
-      debugPrint('GymPulse could not delete cloud member $memberId: $e');
+      debugPrint('GymPulse could not delete legacy cloud member $memberId: $e');
+    }
+  }
+
+  Future<void> deleteCloudMembersBatch(Iterable<int> memberIds) async {
+    final ids = memberIds.toList();
+    if (ids.isEmpty) return;
+    final ownerDoc = _gymOwnerWorkspace;
+    final workspace = tenantId;
+    final hasLegacy =
+        workspace != null && workspace.isNotEmpty && workspace != 'local';
+    if (ownerDoc == null && !hasLegacy) return;
+
+    for (var start = 0; start < ids.length; start += 400) {
+      final chunk = ids.sublist(
+        start,
+        start + 400 > ids.length ? ids.length : start + 400,
+      );
+      if (ownerDoc != null) {
+        try {
+          final batch = FirebaseFirestore.instance.batch();
+          for (final id in chunk) {
+            batch.delete(ownerDoc.collection('members').doc(id.toString()));
+          }
+          await batch.commit();
+        } catch (e) {
+          debugPrint('GymPulse could not batch-delete owner cloud members: $e');
+        }
+      }
+      if (hasLegacy) {
+        try {
+          final batch = FirebaseFirestore.instance.batch();
+          final legacyMembers = FirebaseFirestore.instance
+              .collection('gyms')
+              .doc(workspace)
+              .collection('members');
+          for (final id in chunk) {
+            batch.delete(legacyMembers.doc(id.toString()));
+          }
+          await batch.commit();
+        } catch (e) {
+          debugPrint(
+            'GymPulse could not batch-delete legacy cloud members: $e',
+          );
+        }
+      }
+    }
+  }
+
+  Future<void> deleteCloudPayment(int paymentId) async {
+    final ownerDoc = _gymOwnerWorkspace;
+    if (ownerDoc != null) {
+      try {
+        await ownerDoc
+            .collection('payments')
+            .doc(paymentId.toString())
+            .delete();
+      } catch (e) {
+        debugPrint(
+          'GymPulse could not delete owner cloud payment $paymentId: $e',
+        );
+      }
+    }
+    final workspace = tenantId;
+    if (workspace == null || workspace.isEmpty || workspace == 'local') return;
+    try {
+      await FirebaseFirestore.instance
+          .collection('gyms')
+          .doc(workspace)
+          .collection('payments')
+          .doc(paymentId.toString())
+          .delete();
+    } catch (e) {
+      debugPrint('GymPulse could not delete cloud payment $paymentId: $e');
     }
   }
 
@@ -1693,10 +1868,7 @@ class FirestoreSyncService {
     DateTime selectedDate, {
     String query = '',
   }) async {
-    final localRows =
-        await store.attendanceForDate(selectedDate, query: query);
-    final rows =
-        localRows.map((r) => Map<String, Object?>.from(r)).toList();
+    final rows = await store.attendanceForDate(selectedDate, query: query);
     final workspace = _gymOwnerWorkspace;
     if (workspace == null || Firebase.apps.isEmpty) return rows;
     final from = DateTime(

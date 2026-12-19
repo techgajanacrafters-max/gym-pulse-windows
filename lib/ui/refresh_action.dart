@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/gym_store.dart';
-import '../main.dart';
+import '../main.dart' show firestoreSyncProvider, showMessage;
 
 /// Reloads page data through the shared refresh signal used by screen loaders.
 class GymPulseRefreshAction extends ConsumerStatefulWidget {
@@ -18,7 +18,7 @@ class _GymPulseRefreshActionState extends ConsumerState<GymPulseRefreshAction>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 600),
+    duration: const Duration(milliseconds: 650),
   );
 
   @override
@@ -28,45 +28,29 @@ class _GymPulseRefreshActionState extends ConsumerState<GymPulseRefreshAction>
   }
 
   Future<void> _refresh() async {
-    try {
-      await _controller.forward(from: 0).orCancel;
-    } catch (_) {}
+    _controller.forward(from: 0);
+    ref.read(refreshProvider.notifier).state++;
+    final sync = ref.read(firestoreSyncProvider);
     final session = ref.read(sessionProvider);
     if (session != null) {
-      try {
-        await ref.read(firestoreSyncProvider).connect(
-              localRole: session.role,
-              ownerName: session.name,
-              expectedStaffUid: session.cloudUid,
-              force: true,
-            );
-      } catch (_) {}
+      unawaited(
+        sync.connect(
+          localRole: session.role,
+          ownerName: session.name,
+          force: true,
+        ),
+      );
     }
-    ref.read(refreshProvider.notifier).state++;
-    if (mounted) {
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          const SnackBar(
-            content: Text('Data refreshed'),
-            duration: Duration(seconds: 2),
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
-    }
+    if (mounted) showMessage(context, 'Data refreshed');
   }
 
   @override
-  Widget build(BuildContext context) {
-    return RotationTransition(
-      turns: Tween(begin: 0.0, end: 1.0).animate(
-        CurvedAnimation(parent: _controller, curve: Curves.easeInOut),
-      ),
-      child: IconButton(
-        tooltip: 'Refresh data',
-        onPressed: _refresh,
-        icon: const Icon(Icons.refresh_rounded),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => RotationTransition(
+    turns: _controller,
+    child: IconButton(
+      tooltip: 'Refresh page data',
+      onPressed: _refresh,
+      icon: const Icon(Icons.refresh_rounded),
+    ),
+  );
 }

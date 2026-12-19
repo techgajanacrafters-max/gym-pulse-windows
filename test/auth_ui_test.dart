@@ -14,7 +14,8 @@ import 'package:gympulse/ui/subscription_packages_page.dart';
 
 class _FakeGymStore extends Fake implements GymStore {
   @override
-  Future<List<Map<String, Object?>>> plans({bool enabledOnly = true}) async => [];
+  Future<List<Map<String, Object?>>> plans({bool enabledOnly = true}) async =>
+      [];
 
   @override
   Future<List<Map<String, Object?>>> staff() async => [];
@@ -28,6 +29,7 @@ class _FakeGymStore extends Fake implements GymStore {
     String query = '',
     String filter = 'All',
     String batch = 'All batches',
+    String plan = 'All plans',
   }) async => [];
 
   @override
@@ -332,13 +334,16 @@ void main() {
     },
   );
 
-  test('sign-in input distinguishes between Gmail address and Username identifier', () {
-    const emailInput = 'owner@gmail.com';
-    const usernameInput = 'gymowner123';
+  test(
+    'sign-in input distinguishes between Gmail address and Username identifier',
+    () {
+      const emailInput = 'owner@gmail.com';
+      const usernameInput = 'gymowner123';
 
-    final emailRegex = RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$');
+      final emailRegex = RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$');
 
-    expect(emailRegex.hasMatch(emailInput), isTrue);
-    expect(emailRegex.hasMatch(usernameInput), isFalse);
-  });
+      expect(emailRegex.hasMatch(emailInput), isTrue);
+      expect(emailRegex.hasMatch(usernameInput), isFalse);
+    },
+  );
 }

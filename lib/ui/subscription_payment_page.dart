@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
@@ -12,6 +14,7 @@ import '../data/gym_store.dart';
 import '../main.dart' show firestoreSyncProvider, showMessage;
 import '../services/firebase_account_service.dart';
 import '../services/subscription_payment_service.dart';
+import 'refresh_action.dart';
 
 String _paymentHistorySummary(Map<String, dynamic> data) {
   final status = data['status']?.toString() ?? 'pending';
@@ -35,6 +38,7 @@ class SubscriptionPaymentPage extends ConsumerStatefulWidget {
     this.packageName = 'Growth',
     this.monthlyPrice = 499,
     this.annualPrice = 4990,
+    this.customTiers = const [],
     super.key,
   });
 
@@ -42,6 +46,7 @@ class SubscriptionPaymentPage extends ConsumerStatefulWidget {
   final String packageName;
   final int monthlyPrice;
   final int annualPrice;
+  final List<Map<String, int>> customTiers;
 
   @override
   ConsumerState<SubscriptionPaymentPage> createState() =>
@@ -57,46 +62,122 @@ class _SubscriptionPaymentPageState
   Stream<QuerySnapshot<Map<String, dynamic>>>? _paymentHistoryStream;
   String _upiId = 'dineshg1729-1@okhdfcbank';
   String _payeeName = 'Dinesh Dhina';
-  bool _hasRemoteQr = false;
+  late int _monthlyPrice = widget.monthlyPrice;
+  late int _annualPrice = widget.annualPrice;
+  late List<Map<String, int>> _customTiers = widget.customTiers;
+  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _packagesSub;
+  StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _qrSub;
 
   @override
   void initState() {
     super.initState();
     _cycle = widget.cycle;
-    _loadPaymentQr();
+    _listenPaymentQr();
+    _listenPackagePrices();
   }
 
-  Future<void> _loadPaymentQr() async {
+  void _listenPaymentQr() {
     if (Firebase.apps.isEmpty) return;
     try {
-      final snap = await FirebaseFirestore.instance
+      _qrSub = FirebaseFirestore.instance
           .collection('platform_settings')
           .doc('payment_qr')
-          .get();
-      if (!snap.exists || !mounted) return;
-      final data = snap.data() ?? const {};
-      final remoteUpi = (data['upiId'] as String? ?? '').trim();
-      final remotePayee = (data['payeeName'] as String? ?? '').trim();
-      if (remoteUpi.isNotEmpty) {
-        setState(() {
-          _upiId = remoteUpi;
-          if (remotePayee.isNotEmpty) _payeeName = remotePayee;
-          _hasRemoteQr = true;
-        });
-      }
-    } catch (_) {
-      // Keep bundled fallback QR when offline.
-    }
+          .snapshots()
+          .listen((snap) {
+            if (!snap.exists || !mounted) return;
+            final data = snap.data() ?? const {};
+            final remoteUpi = (data['upiId'] as String? ?? '').trim();
+            final remotePayee = (data['payeeName'] as String? ?? '').trim();
+            if (remoteUpi.isNotEmpty) {
+              setState(() {
+                _upiId = remoteUpi;
+                if (remotePayee.isNotEmpty) _payeeName = remotePayee;
+              });
+            }
+          });
+    } catch (_) {}
+  }
+
+  void _listenPackagePrices() {
+    if (Firebase.apps.isEmpty) return;
+    try {
+      _packagesSub = FirebaseFirestore.instance
+          .collection('platform_packages')
+          .snapshots()
+          .listen((snap) {
+            if (!mounted) return;
+            for (final doc in snap.docs) {
+              final d = doc.data();
+              final name = (d['name'] as String? ?? '').trim();
+              if (name.toLowerCase() ==
+                  widget.packageName.trim().toLowerCase()) {
+                final rawTiers = d['customTiers'];
+                final parsedTiers = <Map<String, int>>[];
+                if (rawTiers is List) {
+                  for (final item in rawTiers) {
+                    if (item is Map) {
+                      final yrs = (item['years'] as num?)?.toInt() ?? 0;
+                      final prc = (item['price'] as num?)?.toInt() ?? 0;
+                      if (yrs >= 2 && prc > 0) {
+                        parsedTiers.add({'years': yrs, 'price': prc});
+                      }
+                    }
+                  }
+                }
+                final legacyTwoYear = (d['twoYear'] as num?)?.toInt() ?? 0;
+                final legacyYears = ((d['multiYears'] as num?)?.toInt() ?? 2)
+                    .clamp(2, 25);
+                if (parsedTiers.isEmpty && legacyTwoYear > 0) {
+                  parsedTiers.add({
+                    'years': legacyYears,
+                    'price': legacyTwoYear,
+                  });
+                }
+                parsedTiers.sort((a, b) => a['years']!.compareTo(b['years']!));
+                setState(() {
+                  _monthlyPrice =
+                      (d['monthly'] as num?)?.toInt() ?? _monthlyPrice;
+                  _annualPrice = (d['annual'] as num?)?.toInt() ?? _annualPrice;
+                  _customTiers = parsedTiers;
+                  if (_cycle.startsWith('years_')) {
+                    final yrs = int.tryParse(_cycle.substring(6));
+                    if (!parsedTiers.any((t) => t['years'] == yrs)) {
+                      _cycle = 'yearly';
+                    }
+                  }
+                });
+                break;
+              }
+            }
+          });
+    } catch (_) {}
   }
 
   @override
   void dispose() {
+    _packagesSub?.cancel();
+    _qrSub?.cancel();
     _transactionController.dispose();
     super.dispose();
   }
 
-  int get _amount =>
-      _cycle == 'monthly' ? widget.monthlyPrice : widget.annualPrice;
+  int get _amount {
+    if (_cycle == 'monthly') return _monthlyPrice;
+    if (_cycle.startsWith('years_')) {
+      final yrs = int.tryParse(_cycle.substring(6));
+      final match = _customTiers.where((t) => t['years'] == yrs).firstOrNull;
+      if (match != null) return match['price']!;
+    }
+    return _annualPrice;
+  }
+
+  String get _cycleLabel {
+    if (_cycle == 'monthly') return 'Monthly';
+    if (_cycle.startsWith('years_')) {
+      return '${_cycle.substring(6)} Years';
+    }
+    return 'Yearly';
+  }
 
   Stream<QuerySnapshot<Map<String, dynamic>>> _historyFor(
     String? uid,
@@ -261,7 +342,10 @@ class _SubscriptionPaymentPageState
     final session = ref.watch(sessionProvider);
     if (session?.isAdmin != true) {
       return Scaffold(
-        appBar: AppBar(title: const Text('Subscription')),
+        appBar: AppBar(
+          title: const Text('Subscription'),
+          actions: const [GymPulseRefreshAction()],
+        ),
         body: const Center(
           child: Padding(
             padding: EdgeInsets.all(24),
@@ -278,7 +362,10 @@ class _SubscriptionPaymentPageState
       sync: ref.read(firestoreSyncProvider),
     );
     return Scaffold(
-      appBar: AppBar(title: const Text('Pay for Growth')),
+      appBar: AppBar(
+        title: Text('Pay for ${widget.packageName}'),
+        actions: const [GymPulseRefreshAction()],
+      ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(18, 8, 18, 28),
         children: [
@@ -301,20 +388,20 @@ class _SubscriptionPaymentPageState
                   child: const GymPulseLogo(width: 46, height: 46),
                 ),
                 const SizedBox(width: 14),
-                const Expanded(
+                Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Growth subscription',
-                        style: TextStyle(
+                        '${widget.packageName} subscription',
+                        style: const TextStyle(
                           color: Colors.white,
                           fontWeight: FontWeight.w800,
                           fontSize: 18,
                         ),
                       ),
-                      SizedBox(height: 5),
-                      Text(
+                      const SizedBox(height: 5),
+                      const Text(
                         'Pay by UPI. We verify each payment before activation.',
                         style: TextStyle(color: Colors.white70, height: 1.35),
                       ),
@@ -329,14 +416,20 @@ class _SubscriptionPaymentPageState
             segments: [
               ButtonSegment(
                 value: 'monthly',
-                label: Text('Monthly · ₹499'),
+                label: Text('Monthly · ₹$_monthlyPrice'),
                 icon: const Icon(Icons.calendar_month_rounded),
               ),
               ButtonSegment(
                 value: 'yearly',
-                label: Text('Yearly · ₹4,990'),
+                label: Text('Yearly · ₹$_annualPrice'),
                 icon: const Icon(Icons.event_available_rounded),
               ),
+              for (final tier in _customTiers)
+                ButtonSegment(
+                  value: 'years_${tier['years']}',
+                  label: Text('${tier['years']} Years · ₹${tier['price']}'),
+                  icon: const Icon(Icons.workspace_premium_rounded),
+                ),
             ],
             selected: {_cycle},
             onSelectionChanged: (value) => setState(() => _cycle = value.first),
@@ -345,6 +438,8 @@ class _SubscriptionPaymentPageState
           GymCard(
             tint: _cycle == 'monthly'
                 ? const Color(0xFF72D7F4)
+                : _cycle.startsWith('years_')
+                ? const Color(0xFF7DE2B8)
                 : const Color(0xFF8E9BFF),
             child: Padding(
               padding: const EdgeInsets.fromLTRB(16, 16, 16, 18),
@@ -354,7 +449,7 @@ class _SubscriptionPaymentPageState
                     children: [
                       Expanded(
                         child: Text(
-                          '${_cycle == 'monthly' ? 'Monthly' : 'Yearly'} QR payment',
+                          '$_cycleLabel QR payment',
                           style: theme.textTheme.titleMedium?.copyWith(
                             fontWeight: FontWeight.w800,
                           ),
@@ -385,20 +480,12 @@ class _SubscriptionPaymentPageState
                         ),
                       ],
                     ),
-                    child: _hasRemoteQr
-                        ? QrImageView(
-                            data:
-                                'upi://pay?pa=${Uri.encodeComponent(_upiId)}&pn=${Uri.encodeComponent(_payeeName)}&am=$_amount&cu=INR',
-                            size: 236,
-                            backgroundColor: Colors.white,
-                          )
-                        : Image.asset(
-                            _cycle == 'monthly'
-                                ? 'assets/images/upi_monthly_499_qr.png'
-                                : 'assets/images/upi_yearly_4990_qr.png',
-                            fit: BoxFit.contain,
-                            errorBuilder: (_, __, ___) => const Icon(Icons.qr_code_2_rounded, size: 160, color: gymNight),
-                          ),
+                    child: QrImageView(
+                      data:
+                          'upi://pay?pa=${Uri.encodeComponent(_upiId)}&pn=${Uri.encodeComponent(_payeeName)}&am=$_amount&cu=INR',
+                      size: 236,
+                      backgroundColor: Colors.white,
+                    ),
                   ),
                   const SizedBox(height: 13),
                   Text(

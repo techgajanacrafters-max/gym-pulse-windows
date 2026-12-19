@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
@@ -8,6 +9,7 @@ import '../core/theme.dart';
 import '../core/branding.dart';
 import '../data/gym_store.dart';
 import 'subscription_payment_page.dart';
+import 'refresh_action.dart';
 
 class SubscriptionPackagesPage extends ConsumerStatefulWidget {
   const SubscriptionPackagesPage({super.key});
@@ -19,52 +21,101 @@ class SubscriptionPackagesPage extends ConsumerStatefulWidget {
 
 class _SubscriptionPackagesPageState
     extends ConsumerState<SubscriptionPackagesPage> {
-  bool yearly = true;
+  String _cycle = 'yearly';
   String selectedPackage = 'Growth';
   List<_PackagePlan> _loadedPackages = _packages;
+  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _packagesSub;
 
   @override
   void initState() {
     super.initState();
     final store = ref.read(gymStoreProvider);
     selectedPackage = store.selectedPackage;
-    _fetchRemotePackages();
+    _listenRemotePackages();
   }
 
-  Future<void> _fetchRemotePackages() async {
+  @override
+  void dispose() {
+    _packagesSub?.cancel();
+    super.dispose();
+  }
+
+  void _listenRemotePackages() {
     if (Firebase.apps.isEmpty) return;
     try {
-      final snap = await FirebaseFirestore.instance
+      _packagesSub = FirebaseFirestore.instance
           .collection('platform_packages')
-          .get();
-      if (snap.docs.isEmpty || !mounted) return;
-      final remote = <_PackagePlan>[];
-      for (final doc in snap.docs) {
-        final d = doc.data();
-        if (d['active'] == false) continue;
-        final name = (d['name'] as String? ?? '').trim();
-        if (name.isEmpty) continue;
-        final features = ((d['features'] as List<dynamic>?) ?? const [])
-            .map((e) => e.toString())
-            .where((e) => e.trim().isNotEmpty)
-            .toList();
-        remote.add(
-          _PackagePlan(
-            name: name,
-            monthly: (d['monthly'] as num?)?.toInt() ?? 499,
-            annual: (d['annual'] as num?)?.toInt() ?? 4990,
-            capacity: (d['capacity'] as String? ?? '').trim(),
-            description: (d['description'] as String? ?? '').trim(),
-            features: features,
-            icon: Icons.trending_up_rounded,
-            featured: d['featured'] == true,
-          ),
-        );
-      }
-      if (remote.isNotEmpty && mounted) {
-        remote.sort((a, b) => a.monthly.compareTo(b.monthly));
-        setState(() => _loadedPackages = remote);
-      }
+          .snapshots()
+          .listen(
+            (snap) {
+              if (snap.docs.isEmpty || !mounted) return;
+              final remote = <_PackagePlan>[];
+              for (final doc in snap.docs) {
+                final d = doc.data();
+                if (d['active'] == false) continue;
+                final name = (d['name'] as String? ?? '').trim();
+                if (name.isEmpty) continue;
+                final features = ((d['features'] as List<dynamic>?) ?? const [])
+                    .map((e) => e.toString())
+                    .where((e) => e.trim().isNotEmpty)
+                    .toList();
+                final rawTiers = d['customTiers'];
+                final customTiers = <Map<String, int>>[];
+                if (rawTiers is List) {
+                  for (final item in rawTiers) {
+                    if (item is Map) {
+                      final yrs = (item['years'] as num?)?.toInt() ?? 0;
+                      final prc = (item['price'] as num?)?.toInt() ?? 0;
+                      if (yrs >= 2 && prc > 0) {
+                        customTiers.add({'years': yrs, 'price': prc});
+                      }
+                    }
+                  }
+                }
+                final legacyTwoYear = (d['twoYear'] as num?)?.toInt() ?? 0;
+                final legacyYears = ((d['multiYears'] as num?)?.toInt() ?? 2)
+                    .clamp(2, 25);
+                if (customTiers.isEmpty && legacyTwoYear > 0) {
+                  customTiers.add({
+                    'years': legacyYears,
+                    'price': legacyTwoYear,
+                  });
+                }
+                customTiers.sort((a, b) => a['years']!.compareTo(b['years']!));
+                remote.add(
+                  _PackagePlan(
+                    name: name,
+                    monthly: (d['monthly'] as num?)?.toInt() ?? 499,
+                    annual: (d['annual'] as num?)?.toInt() ?? 4990,
+                    customTiers: customTiers,
+                    capacity: (d['capacity'] as String? ?? '').trim(),
+                    description: (d['description'] as String? ?? '').trim(),
+                    features: features,
+                    icon: Icons.trending_up_rounded,
+                    featured: d['featured'] == true,
+                  ),
+                );
+              }
+              if (remote.isNotEmpty && mounted) {
+                remote.sort((a, b) => a.monthly.compareTo(b.monthly));
+                final allCycles = <String>{'monthly', 'yearly'};
+                for (final p in remote) {
+                  for (final t in p.customTiers) {
+                    allCycles.add('years_${t['years']}');
+                  }
+                }
+                setState(() {
+                  _loadedPackages = remote;
+                  if (!allCycles.contains(_cycle)) {
+                    _cycle = 'yearly';
+                  }
+                });
+              }
+            },
+            onError: (_) {
+              // Keep default packages when offline.
+            },
+          );
     } catch (_) {
       // Keep default packages when offline.
     }
@@ -101,7 +152,10 @@ class _SubscriptionPackagesPageState
     final store = ref.watch(gymStoreProvider);
     if (ref.watch(sessionProvider)?.isAdmin != true) {
       return Scaffold(
-        appBar: AppBar(title: const Text('Subscription')),
+        appBar: AppBar(
+          title: const Text('Subscription'),
+          actions: const [GymPulseRefreshAction()],
+        ),
         body: const Center(
           child: Padding(
             padding: EdgeInsets.all(24),
@@ -113,8 +167,29 @@ class _SubscriptionPackagesPageState
         ),
       );
     }
+    final packageActive = store.packageTimerActive;
+    final entitlementEndsAt = packageActive
+        ? store.packageEndsAt
+        : (store.trialExpired ? null : store.trialEndsAt);
+    final entitlementLabel = packageActive ? 'Plan' : 'Trial';
+
     return Scaffold(
-      appBar: AppBar(title: const Text('GymPulse packages')),
+      appBar: AppBar(
+        title: const Text('GymPulse packages'),
+        actions: [
+          if (entitlementEndsAt != null)
+            Center(
+              child: Padding(
+                padding: const EdgeInsets.only(right: 6),
+                child: _EntitlementCountdownPill(
+                  label: entitlementLabel,
+                  endsAt: entitlementEndsAt,
+                ),
+              ),
+            ),
+          const GymPulseRefreshAction(),
+        ],
+      ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
         children: [
@@ -227,14 +302,30 @@ class _SubscriptionPackagesPageState
           const SizedBox(height: 16),
 
           // Billing cycle toggle
-          SegmentedButton<bool>(
-            segments: const [
-              ButtonSegment(value: false, label: Text('Monthly')),
-              ButtonSegment(value: true, label: Text('Yearly · save more')),
-            ],
-            selected: {yearly},
-            onSelectionChanged: (selection) =>
-                setState(() => yearly = selection.first),
+          Builder(
+            builder: (context) {
+              final yearKeys = <int>{};
+              for (final p in _loadedPackages) {
+                for (final t in p.customTiers) {
+                  yearKeys.add(t['years']!);
+                }
+              }
+              final sortedYears = yearKeys.toList()..sort();
+              return SegmentedButton<String>(
+                segments: [
+                  const ButtonSegment(value: 'monthly', label: Text('Monthly')),
+                  const ButtonSegment(value: 'yearly', label: Text('Yearly')),
+                  for (final yrs in sortedYears)
+                    ButtonSegment(
+                      value: 'years_$yrs',
+                      label: Text('$yrs Years'),
+                    ),
+                ],
+                selected: {_cycle},
+                onSelectionChanged: (selection) =>
+                    setState(() => _cycle = selection.first),
+              );
+            },
           ),
 
           const SizedBox(height: 12),
@@ -253,7 +344,20 @@ class _SubscriptionPackagesPageState
     GymStore store,
   ) {
     final theme = Theme.of(context);
-    final price = yearly ? plan.annual : plan.monthly;
+    Map<String, int>? activeTier;
+    if (_cycle.startsWith('years_')) {
+      final yrs = int.tryParse(_cycle.substring(6));
+      activeTier = plan.customTiers.where((t) => t['years'] == yrs).firstOrNull;
+    }
+    final effectiveCycle = activeTier != null
+        ? _cycle
+        : (_cycle == 'monthly' ? 'monthly' : 'yearly');
+    final price = effectiveCycle == 'monthly'
+        ? plan.monthly
+        : activeTier != null
+        ? activeTier['price']!
+        : plan.annual;
+    final tierYears = activeTier?['years'] ?? 1;
     final isSelected = selectedPackage == plan.name;
     return GymCard(
       margin: const EdgeInsets.only(bottom: 16),
@@ -314,15 +418,84 @@ class _SubscriptionPackagesPageState
                 const SizedBox(width: 6),
                 Padding(
                   padding: const EdgeInsets.only(bottom: 5),
-                  child: Text(yearly ? '/ year' : '/ month'),
+                  child: Text(
+                    effectiveCycle == 'monthly'
+                        ? '/ month'
+                        : activeTier != null
+                        ? '/ $tierYears years'
+                        : '/ year',
+                  ),
                 ),
               ],
             ),
-            if (yearly)
-              Text(
-                'Equivalent to ₹${(price / 12).round()} per month',
-                style: theme.textTheme.bodySmall,
-              ),
+            if (effectiveCycle != 'monthly') ...[
+              const SizedBox(height: 6),
+              if (activeTier != null)
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
+                  ),
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      colors: [
+                        gymAccent.withValues(alpha: .12),
+                        const Color(0xFF10B981).withValues(alpha: .14),
+                      ],
+                    ),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(
+                      color: const Color(0xFF10B981).withValues(alpha: .35),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.workspace_premium_rounded,
+                        color: Color(0xFF059669),
+                        size: 18,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          '$tierYears-Year Best Value · ₹${(price / (tierYears * 12)).round()}/mo',
+                          style: const TextStyle(
+                            color: Color(0xFF065F46),
+                            fontWeight: FontWeight.w800,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ),
+                      if (plan.monthly > 0 &&
+                          price < plan.monthly * tierYears * 12)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF10B981),
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: Text(
+                            'Save ${(((plan.monthly * tierYears * 12 - price) / (plan.monthly * tierYears * 12)) * 100).round()}%',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w800,
+                              fontSize: 10,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                )
+              else
+                Text(
+                  'Equivalent to ₹${(price / 12).round()} per month',
+                  style: theme.textTheme.bodySmall,
+                ),
+            ],
             const Divider(height: 28),
             for (final feature in plan.features)
               Padding(
@@ -394,10 +567,11 @@ class _SubscriptionPackagesPageState
                 onPressed: () => Navigator.of(context).push(
                   MaterialPageRoute(
                     builder: (_) => SubscriptionPaymentPage(
-                      cycle: yearly ? 'yearly' : 'monthly',
+                      cycle: effectiveCycle,
                       packageName: plan.name,
                       monthlyPrice: plan.monthly,
                       annualPrice: plan.annual,
+                      customTiers: plan.customTiers,
                     ),
                   ),
                 ),
@@ -419,6 +593,7 @@ class _PackagePlan {
     required this.name,
     required this.monthly,
     required this.annual,
+    this.customTiers = const [],
     required this.capacity,
     required this.description,
     required this.features,
@@ -429,9 +604,103 @@ class _PackagePlan {
   final String name;
   final int monthly;
   final int annual;
+  final List<Map<String, int>> customTiers;
   final String capacity;
   final String description;
   final List<String> features;
   final IconData icon;
   final bool featured;
+}
+
+class _EntitlementCountdownPill extends StatefulWidget {
+  const _EntitlementCountdownPill({
+    required this.label,
+    required this.endsAt,
+    super.key,
+  });
+
+  final String label;
+  final DateTime endsAt;
+
+  @override
+  State<_EntitlementCountdownPill> createState() =>
+      _EntitlementCountdownPillState();
+}
+
+class _EntitlementCountdownPillState extends State<_EntitlementCountdownPill> {
+  Timer? _ticker;
+
+  @override
+  void initState() {
+    super.initState();
+    _ticker = Timer.periodic(const Duration(minutes: 1), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _ticker?.cancel();
+    super.dispose();
+  }
+
+  String _remainingLabel() {
+    final remaining = widget.endsAt.toUtc().difference(DateTime.now().toUtc());
+    final seconds = remaining.isNegative ? 0 : remaining.inSeconds;
+    final days = seconds ~/ 86400;
+    final hours = (seconds % 86400) ~/ 3600;
+    final minutes = (seconds % 3600) ~/ 60;
+    if (days > 0) return '${days}d ${hours}h';
+    if (hours > 0) return '${hours}h ${minutes}m';
+    return '${minutes}m';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final timeRemaining = widget.endsAt.toUtc().difference(
+      DateTime.now().toUtc(),
+    );
+    if (timeRemaining > const Duration(days: 7) || timeRemaining.isNegative) {
+      return const SizedBox.shrink();
+    }
+    final urgent = timeRemaining <= const Duration(days: 2);
+    final color = urgent ? Theme.of(context).colorScheme.error : gymAccent;
+    final remaining = _remainingLabel();
+    final entitlement = widget.label == 'Trial' ? 'Free trial' : 'Subscription';
+    return Tooltip(
+      message: '$entitlement ends in $remaining.',
+      child: Container(
+        constraints: const BoxConstraints(maxWidth: 115, minHeight: 30),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: .11),
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: color.withValues(alpha: .32)),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              urgent ? Icons.warning_amber_rounded : Icons.schedule_rounded,
+              size: 14,
+              color: color,
+            ),
+            const SizedBox(width: 4),
+            Flexible(
+              child: Text(
+                '${widget.label} $remaining',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                  color: color,
+                  fontSize: 10,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }
