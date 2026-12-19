@@ -68,7 +68,8 @@ class QrAttendanceService {
       final toggle = toggleAttendance;
       if (toggle != null) {
         final checkedOut = await toggle(id);
-        if (checkedOut) return QrScanResult.checkedOut(memberId: id, name: name);
+        if (checkedOut)
+          return QrScanResult.checkedOut(memberId: id, name: name);
       } else {
         await checkIn!(id);
       }

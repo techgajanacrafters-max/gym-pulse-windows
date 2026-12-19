@@ -48,55 +48,67 @@ void main() {
     expect(totalUnits, equals(20));
   });
 
-  test('category unit counters correctly aggregate units for user added equipment', () {
-    final userItems = <String>['Treadmill', 'Dumbbells', 'Cable machine', 'Yoga mats'];
-    final userCounts = <String, int>{
-      'Treadmill': 5,
-      'Dumbbells': 12,
-      'Cable machine': 2,
-      'Yoga mats': 8,
-    };
+  test(
+    'category unit counters correctly aggregate units for user added equipment',
+    () {
+      final userItems = <String>[
+        'Treadmill',
+        'Dumbbells',
+        'Cable machine',
+        'Yoga mats',
+      ];
+      final userCounts = <String, int>{
+        'Treadmill': 5,
+        'Dumbbells': 12,
+        'Cable machine': 2,
+        'Yoga mats': 8,
+      };
 
-    int cardioUnits = 0;
-    int strengthUnits = 0;
-    int machineUnits = 0;
-    int accessoryUnits = 0;
+      int cardioUnits = 0;
+      int strengthUnits = 0;
+      int machineUnits = 0;
+      int accessoryUnits = 0;
 
-    for (final item in userItems) {
-      final category = _categoryFor(item);
-      final count = userCounts[item] ?? 1;
-      if (category == 'Cardio') cardioUnits += count;
-      if (category == 'Strength') strengthUnits += count;
-      if (category == 'Machines') machineUnits += count;
-      if (category == 'Accessories') accessoryUnits += count;
-    }
+      for (final item in userItems) {
+        final category = _categoryFor(item);
+        final count = userCounts[item] ?? 1;
+        if (category == 'Cardio') cardioUnits += count;
+        if (category == 'Strength') strengthUnits += count;
+        if (category == 'Machines') machineUnits += count;
+        if (category == 'Accessories') accessoryUnits += count;
+      }
 
-    expect(cardioUnits, equals(5));
-    expect(strengthUnits, equals(12));
-    expect(machineUnits, equals(2));
-    expect(accessoryUnits, equals(8));
+      expect(cardioUnits, equals(5));
+      expect(strengthUnits, equals(12));
+      expect(machineUnits, equals(2));
+      expect(accessoryUnits, equals(8));
 
-    final totalComputed = cardioUnits + strengthUnits + machineUnits + accessoryUnits;
-    final totalMap = userCounts.values.fold(0, (sum, val) => sum + val);
-    expect(totalComputed, equals(totalMap));
-  });
+      final totalComputed =
+          cardioUnits + strengthUnits + machineUnits + accessoryUnits;
+      final totalMap = userCounts.values.fold(0, (sum, val) => sum + val);
+      expect(totalComputed, equals(totalMap));
+    },
+  );
 
-  test('equipment count persistence serializes and deserializes accurately', () {
-    final userCounts = <String, int>{
-      'Treadmill': 6,
-      'Weight plates': 24,
-      'Dumbbells': 16,
-    };
+  test(
+    'equipment count persistence serializes and deserializes accurately',
+    () {
+      final userCounts = <String, int>{
+        'Treadmill': 6,
+        'Weight plates': 24,
+        'Dumbbells': 16,
+      };
 
-    final jsonString = jsonEncode(userCounts);
-    final decoded = jsonDecode(jsonString) as Map<String, dynamic>;
-    final parsedMap = <String, int>{};
-    for (final entry in decoded.entries) {
-      parsedMap[entry.key] = (entry.value as num).toInt();
-    }
+      final jsonString = jsonEncode(userCounts);
+      final decoded = jsonDecode(jsonString) as Map<String, dynamic>;
+      final parsedMap = <String, int>{};
+      for (final entry in decoded.entries) {
+        parsedMap[entry.key] = (entry.value as num).toInt();
+      }
 
-    expect(parsedMap['Treadmill'], equals(6));
-    expect(parsedMap['Weight plates'], equals(24));
-    expect(parsedMap['Dumbbells'], equals(16));
-  });
+      expect(parsedMap['Treadmill'], equals(6));
+      expect(parsedMap['Weight plates'], equals(24));
+      expect(parsedMap['Dumbbells'], equals(16));
+    },
+  );
 }

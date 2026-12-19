@@ -20,6 +20,7 @@ import 'data/gym_store.dart';
 import 'firebase_options.dart';
 import 'services/firebase_account_service.dart';
 import 'services/firestore_sync_service.dart';
+import 'services/r2_asset_service.dart';
 import 'services/reminder_service.dart';
 import 'ui/admin_pages.dart';
 import 'ui/admin_stopped_page.dart';
@@ -112,7 +113,10 @@ Future<void> main() async {
     _ => ThemeMode.light,
   };
   await reminders.initialize();
-  if (!kIsWeb) await reminders.rebuildSchedule();
+  if (!kIsWeb) {
+    await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    await reminders.rebuildSchedule();
+  }
   runApp(
     ProviderScope(
       overrides: [
@@ -140,12 +144,18 @@ class GymPulseApp extends ConsumerWidget {
       theme: buildTheme(Brightness.light),
       darkTheme: buildTheme(Brightness.dark),
       themeMode: mode,
-      builder: (context, child) => DecoratedBox(
-        decoration: BoxDecoration(
-          color: Theme.of(context).scaffoldBackgroundColor,
-        ),
-        child: SizedBox.expand(child: child ?? const SizedBox.shrink()),
-      ),
+      builder: (context, child) {
+        final overlay = gymPulseOverlayStyle(Theme.of(context).brightness);
+        return AnnotatedRegion<SystemUiOverlayStyle>(
+          value: overlay,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: Theme.of(context).scaffoldBackgroundColor,
+            ),
+            child: SizedBox.expand(child: child ?? const SizedBox.shrink()),
+          ),
+        );
+      },
       home: const AppLaunchGate(),
     );
   }
@@ -480,6 +490,8 @@ class TrialGate extends ConsumerStatefulWidget {
 
 class _TrialGateState extends ConsumerState<TrialGate> {
   Timer? timer;
+  FirestoreSyncService? _sync;
+  bool _showingAdminNotification = false;
 
   @override
   void initState() {
@@ -487,12 +499,112 @@ class _TrialGateState extends ConsumerState<TrialGate> {
     timer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted) setState(() {});
     });
+    _sync = ref.read(firestoreSyncProvider);
+    _sync?.pendingAdminNotification.addListener(_onPendingAdminNotification);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _onPendingAdminNotification();
+    });
   }
 
   @override
   void dispose() {
     timer?.cancel();
+    _sync?.pendingAdminNotification.removeListener(_onPendingAdminNotification);
     super.dispose();
+  }
+
+  void _onPendingAdminNotification() {
+    if (!mounted || _showingAdminNotification) return;
+    final sync = _sync;
+    if (sync == null) return;
+    final notif = sync.pendingAdminNotification.value;
+    if (notif == null) return;
+    _showingAdminNotification = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) {
+        _showingAdminNotification = false;
+        return;
+      }
+      final title = notif['title']?.toString() ?? 'Subscription Notice';
+      final message = notif['message']?.toString() ?? '';
+      final pkg = notif['package']?.toString().trim() ?? '';
+      final sentKey = notif['sentKey']?.toString() ?? '';
+      await showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (dialogContext) => AlertDialog(
+          title: Row(
+            children: [
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF59E0B).withValues(alpha: .16),
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(
+                  Icons.notification_important_rounded,
+                  color: Color(0xFFD97706),
+                  size: 24,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  title,
+                  style: const TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (pkg.isNotEmpty) ...[
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: gymAccent.withValues(alpha: .10),
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: Text(
+                      '$pkg package',
+                      style: const TextStyle(
+                        color: gymAccent,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                ],
+                Text(
+                  message,
+                  style: const TextStyle(height: 1.45, fontSize: 14),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('OK'),
+            ),
+          ],
+        ),
+      );
+      await sync.acknowledgeAdminNotification(sentKey);
+      _showingAdminNotification = false;
+      _onPendingAdminNotification();
+    });
   }
 
   @override
@@ -1433,6 +1545,11 @@ class _AppShellState extends ConsumerState<AppShell>
                     if (index == attendanceTabIndex) {
                       _attendancePageKey.currentState?.closeScanner();
                     }
+                    if (index == membersTabIndex &&
+                        ref.read(selectedMemberIdsProvider).isNotEmpty) {
+                      ref.read(selectedMemberIdsProvider.notifier).state =
+                          <int>{};
+                    }
                     _scrollScanTimer?.cancel();
                     if (value != 0) _showScrollScan.value = false;
                     if (value == 2) _duesPageKey.currentState?.scrollToTop();
@@ -1504,6 +1621,24 @@ class _AppShellState extends ConsumerState<AppShell>
                                     : Icons.lock_outline_rounded,
                               ),
                             ),
+                          if (index == membersTabIndex &&
+                              ref.watch(selectedMemberIdsProvider).isNotEmpty)
+                            IconButton(
+                              tooltip: 'Delete selected members',
+                              onPressed: () => _confirmDeleteSelectedMembers(
+                                ref.read(selectedMemberIdsProvider),
+                              ),
+                              icon: Badge(
+                                backgroundColor: const Color(0xFFEF4444),
+                                label: Text(
+                                  '${ref.watch(selectedMemberIdsProvider).length}',
+                                ),
+                                child: const Icon(
+                                  Icons.delete_outline_rounded,
+                                  color: Color(0xFFEF4444),
+                                ),
+                              ),
+                            ),
                           const GymPulseRefreshAction(),
                           IconButton(
                             tooltip: 'Notifications',
@@ -1547,6 +1682,9 @@ class _AppShellState extends ConsumerState<AppShell>
             toolbarHeight: 70,
             backgroundColor: Colors.transparent,
             foregroundColor: Theme.of(context).colorScheme.onSurface,
+            systemOverlayStyle: gymPulseOverlayStyle(
+              Theme.of(context).brightness,
+            ),
             elevation: 0,
             scrolledUnderElevation: 0,
             leadingWidth: 52,
@@ -1614,6 +1752,24 @@ class _AppShellState extends ConsumerState<AppShell>
                     ref.watch(gymStoreProvider).qrAttendanceEnabled
                         ? Icons.qr_code_scanner_rounded
                         : Icons.lock_outline_rounded,
+                  ),
+                ),
+              if (index == membersTabIndex &&
+                  ref.watch(selectedMemberIdsProvider).isNotEmpty)
+                IconButton(
+                  tooltip: 'Delete selected members',
+                  onPressed: () => _confirmDeleteSelectedMembers(
+                    ref.read(selectedMemberIdsProvider),
+                  ),
+                  icon: Badge(
+                    backgroundColor: const Color(0xFFEF4444),
+                    label: Text(
+                      '${ref.watch(selectedMemberIdsProvider).length}',
+                    ),
+                    child: const Icon(
+                      Icons.delete_outline_rounded,
+                      color: Color(0xFFEF4444),
+                    ),
                   ),
                 ),
               const GymPulseRefreshAction(),
@@ -1699,6 +1855,10 @@ class _AppShellState extends ConsumerState<AppShell>
               if (index == attendanceTabIndex) {
                 _attendancePageKey.currentState?.closeScanner();
               }
+              if (index == membersTabIndex &&
+                  ref.read(selectedMemberIdsProvider).isNotEmpty) {
+                ref.read(selectedMemberIdsProvider.notifier).state = <int>{};
+              }
               _scrollScanTimer?.cancel();
               if (value != 0) _showScrollScan.value = false;
               if (value == 2) _duesPageKey.currentState?.scrollToTop();
@@ -1706,6 +1866,151 @@ class _AppShellState extends ConsumerState<AppShell>
               if (value == 0) unawaited(_maybeShowEntitlementReminder());
             },
           ),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _confirmDeleteSelectedMembers(Set<int> selectedIds) async {
+    if (selectedIds.isEmpty) return;
+    final count = selectedIds.length;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => _ConfirmDeleteMembersDialog(count: count),
+    );
+
+    if (confirmed != true || !mounted) return;
+
+    final store = ref.read(gymStoreProvider);
+    final sync = ref.read(firestoreSyncProvider);
+    final r2 = R2AssetService();
+    final idList = selectedIds.toList();
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        duration: const Duration(seconds: 2),
+        content: Text('Deleting $count ${count == 1 ? 'member' : 'members'}…'),
+      ),
+    );
+
+    final photoRefs = <String>[];
+    for (final memberId in idList) {
+      try {
+        final photoRef =
+            (await store.member(memberId))?['photo_url'] as String? ?? '';
+        if (photoRef.isNotEmpty) photoRefs.add(photoRef);
+      } catch (_) {}
+    }
+
+    await store.deleteMembersBatch(idList);
+    await sync.deleteCloudMembersBatch(idList);
+
+    if (photoRefs.isNotEmpty) {
+      await Future.wait(
+        photoRefs.map((refUrl) async {
+          try {
+            await r2.deleteImage(refUrl);
+          } catch (error) {
+            debugPrint('GymPulse could not remove member photo: $error');
+          }
+        }),
+      );
+    }
+
+    await ref.read(reminderProvider).rebuildSchedule();
+    ref.read(selectedMemberIdsProvider.notifier).state = <int>{};
+    ref.read(refreshProvider.notifier).state++;
+
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text('Deleted $count ${count == 1 ? 'member' : 'members'}.'),
+        ),
+      );
+  }
+}
+
+class _ConfirmDeleteMembersDialog extends StatefulWidget {
+  const _ConfirmDeleteMembersDialog({required this.count});
+
+  final int count;
+
+  @override
+  State<_ConfirmDeleteMembersDialog> createState() =>
+      _ConfirmDeleteMembersDialogState();
+}
+
+class _ConfirmDeleteMembersDialogState
+    extends State<_ConfirmDeleteMembersDialog> {
+  final TextEditingController _controller = TextEditingController();
+  bool _canConfirm = false;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final count = widget.count;
+    return AlertDialog(
+      title: Row(
+        children: [
+          const Icon(Icons.warning_amber_rounded, color: Color(0xFFEF4444)),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text('Delete $count ${count == 1 ? 'member' : 'members'}?'),
+          ),
+        ],
+      ),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Warning: This will permanently delete $count selected ${count == 1 ? 'member' : 'members'} along with their attendance and history. This action cannot be undone.',
+            ),
+            const SizedBox(height: 14),
+            const Text(
+              'Type "confirm" below to delete:',
+              style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _controller,
+              autofocus: true,
+              decoration: const InputDecoration(
+                hintText: 'confirm',
+                border: OutlineInputBorder(),
+                isDense: true,
+              ),
+              onChanged: (value) {
+                final matches = value.trim().toLowerCase() == 'confirm';
+                if (matches != _canConfirm) {
+                  setState(() => _canConfirm = matches);
+                }
+              },
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(false),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: _canConfirm ? () => Navigator.of(context).pop(true) : null,
+          style: FilledButton.styleFrom(
+            backgroundColor: const Color(0xFFEF4444),
+          ),
+          child: const Text('Delete'),
         ),
       ],
     );
@@ -1764,6 +2069,9 @@ class _EntitlementCountdownPillState extends State<_EntitlementCountdownPill> {
     final timeRemaining = widget.endsAt.toUtc().difference(
       DateTime.now().toUtc(),
     );
+    if (timeRemaining > const Duration(days: 7) || timeRemaining.isNegative) {
+      return const SizedBox.shrink();
+    }
     final urgent = timeRemaining <= widget.warningWindow;
     final color = urgent ? Theme.of(context).colorScheme.error : gymAccent;
     final remaining = _remainingLabel();

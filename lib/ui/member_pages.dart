@@ -1,15 +1,19 @@
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/legacy.dart';
 import 'package:intl/intl.dart';
 
 import '../core/theme.dart';
 import '../core/branding.dart';
 import '../data/gym_store.dart';
 import '../widgets/member_avatar.dart';
-import 'admin_pages.dart' show MemberFormPage, MemberProfilePage, EquipmentPage;
+import 'admin_pages.dart' show MemberProfilePage, EquipmentPage;
 import 'payment_pages.dart';
 import 'uiverse_controls.dart';
+
+final selectedMemberIdsProvider = StateProvider<Set<int>>((ref) => <int>{});
 
 String inr(Object? minor) => NumberFormat.currency(
   locale: 'en_IN',
@@ -75,62 +79,48 @@ class HomePage extends ConsumerWidget {
               date: DateTime.now(),
             ),
             const SizedBox(height: 18),
-            LayoutBuilder(
-              builder: (context, constraints) {
-                final w = constraints.maxWidth;
-                final cardWidth = w > 750
-                    ? (w - 36) / 4
-                    : w > 500
-                    ? (w - 12) / 2
-                    : w;
-                return Wrap(
-                  spacing: 12,
-                  runSpacing: 12,
-                  children: [
-                    _metric(
-                      context,
-                      'Members',
-                      '${data['total']}',
-                      Icons.groups_rounded,
-                      gymAccent,
-                      width: cardWidth,
-                      onTap: onOpenMembers,
+            Wrap(
+              spacing: 10,
+              runSpacing: 10,
+              children: [
+                _metric(
+                  context,
+                  'Members',
+                  '${data['total']}',
+                  Icons.groups_rounded,
+                  gymAccent,
+                  onTap: onOpenMembers,
+                ),
+                _metric(
+                  context,
+                  'Active',
+                  '${data['active']}',
+                  Icons.verified_rounded,
+                  gymLime,
+                  onTap: onOpenMembers,
+                ),
+                _metric(
+                  context,
+                  'Fees due',
+                  '${data['due']}',
+                  Icons.event_busy_rounded,
+                  gymAmber,
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => const DuesPage(standalone: true),
                     ),
-                    _metric(
-                      context,
-                      'Active',
-                      '${data['active']}',
-                      Icons.verified_rounded,
-                      gymLime,
-                      width: cardWidth,
-                      onTap: onOpenMembers,
-                    ),
-                    _metric(
-                      context,
-                      'Fees due',
-                      '${data['due']}',
-                      Icons.event_busy_rounded,
-                      gymAmber,
-                      width: cardWidth,
-                      onTap: () => Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => const DuesPage(standalone: true),
-                        ),
-                      ),
-                    ),
-                    _metric(
-                      context,
-                      'Today visits',
-                      '${data['attendance']}',
-                      Icons.how_to_reg_rounded,
-                      gymSky,
-                      width: cardWidth,
-                      onTap: onOpenScanner,
-                    ),
-                  ],
-                );
-              },
+                  ),
+                ),
+                _metric(
+                  context,
+                  'Today visits',
+                  '${data['attendance']}',
+                  Icons.how_to_reg_rounded,
+                  gymSky,
+                  onTap: onOpenScanner,
+                ),
+              ],
             ),
             const SizedBox(height: 20),
             Row(
@@ -160,58 +150,42 @@ class HomePage extends ConsumerWidget {
               ],
             ),
             const SizedBox(height: 12),
-            LayoutBuilder(
-              builder: (context, constraints) {
-                final w = constraints.maxWidth;
-                final cardWidth = w > 750
-                    ? (w - 36) / 4
-                    : w > 500
-                    ? (w - 12) / 2
-                    : w;
-                return Wrap(
-                  spacing: 12,
-                  runSpacing: 12,
-                  children: [
-                    _quickAction(
-                      context,
-                      Icons.person_add_rounded,
-                      'Add member',
-                      onAddMember,
-                      accentColor: gymAccent,
-                      width: cardWidth,
-                    ),
-                    _quickAction(
-                      context,
-                      Icons.payments_rounded,
-                      'Payments',
-                      onOpenPayments,
-                      accentColor: gymOrange,
-                      width: cardWidth,
-                    ),
-                    _quickAction(
-                      context,
-                      Icons.card_membership_rounded,
-                      'Membership plans',
-                      onOpenPlans,
-                      accentColor: gymLime,
-                      width: cardWidth,
-                    ),
-                    _quickAction(
-                      context,
-                      Icons.fitness_center_rounded,
-                      'Equipment',
-                      () => Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => const EquipmentPage(),
-                        ),
-                      ),
-                      accentColor: gymSky,
-                      width: cardWidth,
-                    ),
-                  ],
-                );
-              },
+            Wrap(
+              spacing: 10,
+              runSpacing: 10,
+              children: [
+                _quickAction(
+                  context,
+                  Icons.person_add_rounded,
+                  'Add member',
+                  onAddMember,
+                  accentColor: gymAccent,
+                ),
+                _quickAction(
+                  context,
+                  Icons.payments_rounded,
+                  'Payments',
+                  onOpenPayments,
+                  accentColor: gymOrange,
+                ),
+                _quickAction(
+                  context,
+                  Icons.card_membership_rounded,
+                  'Membership plans',
+                  onOpenPlans,
+                  accentColor: gymLime,
+                ),
+                _quickAction(
+                  context,
+                  Icons.fitness_center_rounded,
+                  'Equipment',
+                  () => Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => const EquipmentPage()),
+                  ),
+                  accentColor: gymSky,
+                ),
+              ],
             ),
             const SizedBox(height: 16),
             _MembersGrowthCard(rows: monthlyMembers),
@@ -240,177 +214,40 @@ class HomePage extends ConsumerWidget {
                   padding: EdgeInsets.all(18),
                   child: Text('New members will appear here.'),
                 ),
-              )
-            else
-              LayoutBuilder(
-                builder: (context, constraints) {
-                  final w = constraints.maxWidth;
-                  final cardWidth = w > 750
-                      ? (w - 36) / 4
-                      : w > 500
-                      ? (w - 12) / 2
-                      : w;
-                  return Wrap(
-                    spacing: 12,
-                    runSpacing: 12,
-                    children: recentMembers.take(4).map((member) {
-                      return SizedBox(
-                        width: cardWidth,
-                        child: GymCard(
-                          margin: EdgeInsets.zero,
-                          child: ListTile(
-                            contentPadding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 4,
-                            ),
-                            onTap: () => Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (_) => MemberProfilePage(
-                                  memberId: member['id'] as int,
-                                ),
-                              ),
-                            ),
-                            leading: MemberAvatar(
-                              name: (member['name'] as String? ?? '').trim(),
-                              photoReference:
-                                  (member['photo_url'] as String? ?? '').trim(),
-                              memberCode:
-                                  member['member_code'] as String? ?? '',
-                              radius: 18,
-                              backgroundColor: gymAccent.withValues(alpha: .14),
-                              foregroundColor: gymAccent,
-                              fontSize: 14,
-                            ),
-                            title: Text(
-                              '${member['name']}',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w800,
-                                fontSize: 13,
-                              ),
-                            ),
-                            subtitle: Text(
-                              '${member['plan_name']} · ${member['member_code']}',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(fontSize: 11),
-                            ),
-                            trailing: _status(context, member),
-                          ),
-                        ),
-                      );
-                    }).toList(),
-                  );
-                },
               ),
-            const SizedBox(height: 16),
-            Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(6),
-                  decoration: BoxDecoration(
-                    color: gymOrange.withValues(alpha: .10),
-                    borderRadius: BorderRadius.circular(8),
+            ...recentMembers.map((member) {
+              return GymCard(
+                child: ListTile(
+                  dense: true,
+                  visualDensity: VisualDensity.compact,
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 2,
                   ),
-                  child: const Icon(
-                    Icons.receipt_long_rounded,
-                    color: gymOrange,
-                    size: 18,
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    'Recent Payments & Orders',
-                    style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: -.3,
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) =>
+                          MemberProfilePage(memberId: member['id'] as int),
                     ),
                   ),
+                  leading: MemberAvatar(
+                    name: (member['name'] as String? ?? '').trim(),
+                    photoReference: (member['photo_url'] as String? ?? '')
+                        .trim(),
+                    radius: 20,
+                    backgroundColor: gymAccent.withValues(alpha: .14),
+                    foregroundColor: gymAccent,
+                    fontSize: 16,
+                  ),
+                  title: Text('${member['name']}'),
+                  subtitle: Text(
+                    '${member['plan_name']} · ${member['member_code']}',
+                  ),
+                  trailing: _status(context, member),
                 ),
-                TextButton(
-                  onPressed: onOpenPayments,
-                  child: const Text('View all'),
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            if (recent.isEmpty)
-              const GymCard(
-                child: Padding(
-                  padding: EdgeInsets.all(18),
-                  child: Text('Recent payments and orders will appear here.'),
-                ),
-              )
-            else
-              LayoutBuilder(
-                builder: (context, constraints) {
-                  final w = constraints.maxWidth;
-                  final cardWidth = w > 750
-                      ? (w - 36) / 4
-                      : w > 500
-                      ? (w - 12) / 2
-                      : w;
-                  return Wrap(
-                    spacing: 12,
-                    runSpacing: 12,
-                    children: recent.take(4).map((payment) {
-                      final amount = inr(payment['amount_minor']);
-                      final receiptNo = '${payment['receipt_no']}';
-                      final mode = '${payment['mode']}';
-                      final dateStr = (payment['paid_at'] as String? ?? '')
-                          .split('T')
-                          .first;
-                      return SizedBox(
-                        width: cardWidth,
-                        child: GymCard(
-                          margin: EdgeInsets.zero,
-                          child: ListTile(
-                            contentPadding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 4,
-                            ),
-                            leading: CircleAvatar(
-                              radius: 18,
-                              backgroundColor: gymOrange.withValues(alpha: .14),
-                              child: const Icon(
-                                Icons.receipt_rounded,
-                                color: gymOrange,
-                                size: 18,
-                              ),
-                            ),
-                            title: Text(
-                              '${payment['member_name']}',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w800,
-                                fontSize: 13,
-                              ),
-                            ),
-                            subtitle: Text(
-                              '$receiptNo · $mode · $dateStr',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(fontSize: 11),
-                            ),
-                            trailing: Text(
-                              amount,
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w900,
-                                color: Color(0xFF10B981),
-                                fontSize: 13,
-                              ),
-                            ),
-                          ),
-                        ),
-                      );
-                    }).toList(),
-                  );
-                },
-              ),
+              );
+            }),
             const SizedBox(height: 12),
             GymCard(
               clipBehavior: Clip.antiAlias,
@@ -733,9 +570,8 @@ class HomePage extends ConsumerWidget {
     Color color, {
     Color? tint,
     VoidCallback? onTap,
-    double? width,
   }) => SizedBox(
-    width: width ?? ((MediaQuery.sizeOf(context).width - 50) / 2),
+    width: (MediaQuery.sizeOf(context).width - 50) / 2,
     child: GymCard(
       child: InkWell(
         borderRadius: BorderRadius.circular(18),
@@ -794,9 +630,8 @@ class HomePage extends ConsumerWidget {
     VoidCallback onTap, {
     Color accentColor = gymAccent,
     Color? cardTint,
-    double? width,
   }) => SizedBox(
-    width: width ?? ((MediaQuery.sizeOf(context).width - 50) / 2),
+    width: (MediaQuery.sizeOf(context).width - 50) / 2,
     child: GymCard(
       margin: EdgeInsets.zero,
       child: InkWell(
@@ -1282,97 +1117,102 @@ class _AdminWelcomeHero extends StatelessWidget {
                     'assets/images/admin_training_hero.jpg',
                     fit: BoxFit.cover,
                     alignment: Alignment.centerRight,
-                    errorBuilder: (_, __, ___) =>
-                        const ColoredBox(color: Color(0xFF0F172A)),
                   ),
                 ),
               ),
             ),
             Padding(
-              padding: EdgeInsets.fromLTRB(compact ? 18 : 22, 18, 18, 18),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 5,
-                    ),
-                    decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: .12),
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(
-                        color: Colors.white.withValues(alpha: .15),
-                        width: 1,
+              padding: EdgeInsets.fromLTRB(compact ? 14 : 22, 18, 18, 18),
+              child: LayoutBuilder(
+                builder: (context, constraints) => Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: .12),
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(
+                          color: Colors.white.withValues(alpha: .15),
+                          width: 1,
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            width: 7,
+                            height: 7,
+                            decoration: const BoxDecoration(
+                              color: gymLime,
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          const Text(
+                            'ADMIN DASHBOARD',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 10,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 1.1,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                    child: Row(
+                    const SizedBox(height: 14),
+                    Text(
+                      'Welcome back,',
+                      style: TextStyle(
+                        color: Colors.white.withValues(alpha: .85),
+                        fontSize: compact ? 17 : 19,
+                        fontWeight: FontWeight.w500,
+                        letterSpacing: -.3,
+                      ),
+                    ),
+                    Text(
+                      '$name!',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: compact ? 28 : 32,
+                        height: 1.15,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: -.6,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Container(
-                          width: 7,
-                          height: 7,
-                          decoration: const BoxDecoration(
-                            color: gymLime,
-                            shape: BoxShape.circle,
-                          ),
+                        Icon(
+                          Icons.calendar_today_rounded,
+                          color: Colors.white.withValues(alpha: .75),
+                          size: 14,
                         ),
-                        const SizedBox(width: 6),
-                        const Text(
-                          'ADMIN DASHBOARD',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 10,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: 1.1,
+                        const SizedBox(width: 7),
+                        Flexible(
+                          child: Text(
+                            DateFormat('EEEE, d MMMM').format(date),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: Colors.white.withValues(alpha: .85),
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
                         ),
                       ],
                     ),
-                  ),
-                  const SizedBox(height: 14),
-                  Text(
-                    'Welcome back,',
-                    style: TextStyle(
-                      color: Colors.white.withValues(alpha: .85),
-                      fontSize: compact ? 17 : 19,
-                      fontWeight: FontWeight.w500,
-                      letterSpacing: -.3,
-                    ),
-                  ),
-                  Text(
-                    '$name!',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: compact ? 28 : 32,
-                      height: 1.15,
-                      fontWeight: FontWeight.w900,
-                      letterSpacing: -.6,
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      Icon(
-                        Icons.calendar_today_rounded,
-                        color: Colors.white.withValues(alpha: .75),
-                        size: 14,
-                      ),
-                      const SizedBox(width: 7),
-                      Text(
-                        DateFormat('EEEE, d MMMM').format(date),
-                        style: TextStyle(
-                          color: Colors.white.withValues(alpha: .85),
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ],
@@ -1393,7 +1233,9 @@ class _MembersPageState extends ConsumerState<MembersPage> {
   String query = '';
   String filter = 'All';
   String batchFilter = 'All batches';
+  String planFilter = 'All plans';
   Map<String, String> sessionLabels = GymStore.defaultTrainingSessionLabels;
+  late Future<List<Map<String, Object?>>> _plansFuture;
 
   final search = TextEditingController();
 
@@ -1414,29 +1256,26 @@ class _MembersPageState extends ConsumerState<MembersPage> {
     super.dispose();
   }
 
-  Future<void> _openAddMember() async {
-    await Navigator.of(context).push<void>(
-      MaterialPageRoute<void>(builder: (_) => const MemberFormPage()),
-    );
-    if (!mounted) return;
-    ref.read(refreshProvider.notifier).state++;
-  }
-
   @override
   Widget build(BuildContext context) {
     final store = ref.watch(gymStoreProvider);
     ref.watch(refreshProvider);
-    ref.listen<int>(refreshProvider, (_, _) => _loadSessionLabels());
+    ref.listen<int>(refreshProvider, (_, _) {
+      _loadSessionLabels();
+      _plansFuture = store.plans(enabledOnly: false);
+    });
+
+    _plansFuture = store.plans(enabledOnly: false);
 
     final isAdmin = ref.watch(sessionProvider)?.isAdmin ?? false;
+    final selectedIds = ref.watch(selectedMemberIdsProvider);
+    final selectionMode = selectedIds.isNotEmpty;
 
     final theme = Theme.of(context);
     final dark = theme.brightness == Brightness.dark;
 
     // Theme colors
-    final primaryText = dark
-        ? Colors.white
-        : Colors.black;
+    final primaryText = dark ? Colors.white : Colors.black;
 
     final secondaryText = dark
         ? const Color(0xFF9EADC3)
@@ -1459,113 +1298,55 @@ class _MembersPageState extends ConsumerState<MembersPage> {
     return CustomScrollView(
       key: const PageStorageKey<String>('members_page_scroll'),
       slivers: [
-        SliverToBoxAdapter(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 18, 20, 8),
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                final addButton = FilledButton.icon(
-                  onPressed: _openAddMember,
-                  icon: const Icon(Icons.person_add_alt_1_rounded),
-                  label: const Text('Add member'),
-                );
-                final heading = Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Members',
-                      style: theme.textTheme.headlineSmall?.copyWith(
-                        color: primaryText,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      'Manage member profiles and memberships',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: secondaryText,
-                      ),
-                    ),
-                  ],
-                );
-                if (constraints.maxWidth < 560) {
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      heading,
-                      const SizedBox(height: 12),
-                      Align(alignment: Alignment.centerRight, child: addButton),
-                    ],
-                  );
-                }
-                return Row(
-                  children: [
-                    Expanded(child: heading),
-                    addButton,
-                  ],
-                );
-              },
-            ),
-          ),
-        ),
         // ======================================
         // SEARCH BAR
         // ======================================
         SliverToBoxAdapter(
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(18, 12, 18, 12),
-
+            padding: const EdgeInsets.fromLTRB(18, 8, 18, 6),
             child: TextField(
               controller: search,
-
               style: TextStyle(
                 color: primaryText,
-                fontSize: 15,
+                fontSize: 14,
                 fontWeight: FontWeight.w600,
               ),
-
               decoration: InputDecoration(
-                hintText: 'Search name, phone or member ID',
-
+                hintText: 'Search Member ID, Name or Phone...',
                 hintStyle: TextStyle(
                   color: secondaryText,
-                  fontSize: 14,
+                  fontSize: 13,
                   fontWeight: FontWeight.w500,
                 ),
-
                 prefixIcon: Icon(
                   Icons.search_rounded,
                   color: dark ? Colors.white : Colors.black,
-                  size: 24,
+                  size: 20,
                 ),
-
                 filled: true,
                 fillColor: Theme.of(context).brightness == Brightness.dark
                     ? const Color(0xFF182438)
                     : const Color(0xFFEFF4FF),
-
+                isDense: true,
                 contentPadding: const EdgeInsets.symmetric(
-                  vertical: 19,
-                  horizontal: 16,
+                  vertical: 6,
+                  horizontal: 12,
                 ),
-
                 border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(20),
+                  borderRadius: BorderRadius.circular(16),
                   borderSide: BorderSide(color: borderColor),
                 ),
-
                 enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(20),
+                  borderRadius: BorderRadius.circular(16),
                   borderSide: BorderSide(color: borderColor, width: 1.2),
                 ),
-
                 focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(20),
+                  borderRadius: BorderRadius.circular(16),
                   borderSide: BorderSide(color: accent, width: 1.6),
                 ),
                 suffixIcon: query.isNotEmpty
                     ? IconButton(
-                        icon: const Icon(Icons.clear_rounded, size: 20),
+                        icon: const Icon(Icons.clear_rounded, size: 18),
                         onPressed: () {
                           search.clear();
                           setState(() => query = '');
@@ -1573,7 +1354,6 @@ class _MembersPageState extends ConsumerState<MembersPage> {
                       )
                     : null,
               ),
-
               onChanged: (value) {
                 setState(() => query = value);
               },
@@ -1646,28 +1426,66 @@ class _MembersPageState extends ConsumerState<MembersPage> {
         ),
 
         // ======================================
-        // TRAINING SESSION DROPDOWN
+        // TRAINING SESSION & PLAN DROPDOWNS
         // ======================================
         SliverToBoxAdapter(
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 14, 20, 12),
-
-            child: GymAnimatedDropdown<String>(
-              value: batchFilter,
-              labelText: 'Training session',
-              prefixIcon: Icons.schedule_rounded,
-              items: [
-                const GymDropdownOption(
-                  value: 'All batches',
-                  label: 'All batches',
-                ),
-                for (final entry in sessionLabels.entries)
-                  GymDropdownOption(value: entry.key, label: entry.value),
-              ],
-              onChanged: (value) {
-                setState(() {
-                  batchFilter = value ?? 'All batches';
-                });
+            padding: const EdgeInsets.fromLTRB(18, 6, 18, 10),
+            child: FutureBuilder<List<Map<String, Object?>>>(
+              future: _plansFuture,
+              builder: (context, plansSnap) {
+                final plansList = plansSnap.data ?? const [];
+                return Row(
+                  children: [
+                    Expanded(
+                      child: GymAnimatedDropdown<String>(
+                        value: batchFilter,
+                        labelText: 'Training session',
+                        prefixIcon: Icons.schedule_rounded,
+                        items: [
+                          const GymDropdownOption(
+                            value: 'All batches',
+                            label: 'All batches',
+                          ),
+                          for (final entry in sessionLabels.entries)
+                            GymDropdownOption(
+                              value: entry.key,
+                              label: entry.value,
+                            ),
+                        ],
+                        onChanged: (value) {
+                          setState(() {
+                            batchFilter = value ?? 'All batches';
+                          });
+                        },
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: GymAnimatedDropdown<String>(
+                        value: planFilter,
+                        labelText: 'Plan',
+                        prefixIcon: Icons.card_membership_rounded,
+                        items: [
+                          const GymDropdownOption(
+                            value: 'All plans',
+                            label: 'All plans',
+                          ),
+                          for (final p in plansList)
+                            GymDropdownOption(
+                              value: p['name'] as String? ?? '',
+                              label: p['name'] as String? ?? '',
+                            ),
+                        ],
+                        onChanged: (value) {
+                          setState(() {
+                            planFilter = value ?? 'All plans';
+                          });
+                        },
+                      ),
+                    ),
+                  ],
+                );
               },
             ),
           ),
@@ -1681,6 +1499,7 @@ class _MembersPageState extends ConsumerState<MembersPage> {
             query: query,
             filter: filter,
             batch: batchFilter,
+            plan: planFilter,
           ),
 
           builder: (context, snapshot) {
@@ -1742,302 +1561,466 @@ class _MembersPageState extends ConsumerState<MembersPage> {
               );
             }
 
-            final width = MediaQuery.sizeOf(context).width;
-            final isDesktop = width > 800;
-            final isTablet = width > 550;
-            final crossAxisCount = isDesktop || isTablet ? 2 : 1;
-
             return SliverPadding(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 110),
-              sliver: crossAxisCount == 1
-                  ? SliverList.builder(
-                      itemCount: rows.length,
-                      itemBuilder: (context, index) => _buildMemberCard(
-                        context,
-                        rows[index],
-                        dark,
-                        cardColor,
-                        borderColor,
-                        primaryText,
-                        secondaryText,
-                        surfaceColor,
-                        accent,
+
+              sliver: SliverList.builder(
+                itemCount: rows.length + (selectionMode ? 1 : 0),
+
+                itemBuilder: (context, index) {
+                  if (selectionMode && index == 0) {
+                    final visibleIds = rows
+                        .map((m) => m['id'])
+                        .whereType<int>()
+                        .toSet();
+                    final allSelected =
+                        visibleIds.isNotEmpty &&
+                        visibleIds.every(selectedIds.contains);
+                    return Container(
+                      margin: const EdgeInsets.only(bottom: 12),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 10,
                       ),
-                    )
-                  : SliverGrid.builder(
-                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                        crossAxisCount: crossAxisCount,
-                        mainAxisExtent: 280,
-                        crossAxisSpacing: 12,
-                        mainAxisSpacing: 12,
+                      decoration: BoxDecoration(
+                        color: dark
+                            ? const Color(0xFF1D2C44)
+                            : const Color(0xFFEFF4FF),
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(
+                          color: memberBlue.withValues(alpha: .35),
+                        ),
                       ),
-                      itemCount: rows.length,
-                      itemBuilder: (context, index) => _buildMemberCard(
-                        context,
-                        rows[index],
-                        dark,
-                        cardColor,
-                        borderColor,
-                        primaryText,
-                        secondaryText,
-                        surfaceColor,
-                        accent,
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.checklist_rounded,
+                            size: 18,
+                            color: dark ? gymLime : memberBlue,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              '${selectedIds.length} selected',
+                              style: TextStyle(
+                                color: primaryText,
+                                fontSize: 13,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: () {
+                              ref
+                                  .read(selectedMemberIdsProvider.notifier)
+                                  .state = allSelected
+                                  ? <int>{}
+                                  : {...selectedIds, ...visibleIds};
+                            },
+                            child: Text(
+                              allSelected ? 'Unselect all' : 'Select all',
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: () {
+                              ref
+                                      .read(selectedMemberIdsProvider.notifier)
+                                      .state =
+                                  <int>{};
+                            },
+                            child: const Text('Cancel'),
+                          ),
+                        ],
+                      ),
+                    );
+                  }
+
+                  final member = rows[selectionMode ? index - 1 : index];
+                  final rowId = member['id'] as int;
+                  final isSelected = selectedIds.contains(rowId);
+
+                  final name = (member['name'] as String? ?? '').trim();
+
+                  final memberId = member['member_code'] ?? '—';
+
+                  final plan = member['plan_name'] ?? '—';
+
+                  final phone = member['phone'] ?? '—';
+
+                  final dueDate = shortDate(member['due_date']);
+
+                  final sessionKey =
+                      member['training_session'] as String? ?? '';
+                  final session = sessionLabels[sessionKey] ?? sessionKey;
+
+                  final balance = _balance(member);
+
+                  return Container(
+                    margin: const EdgeInsets.only(bottom: 10),
+
+                    decoration: BoxDecoration(
+                      color: isSelected
+                          ? (dark
+                                ? const Color(0xFF1F314D)
+                                : const Color(0xFFF3F7FF))
+                          : cardColor,
+
+                      borderRadius: BorderRadius.circular(18),
+
+                      border: Border.all(
+                        color: isSelected ? memberBlue : borderColor,
+                        width: isSelected ? 2.2 : 1.1,
+                      ),
+
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(
+                            alpha: dark ? .20 : .045,
+                          ),
+                          blurRadius: 18,
+                          offset: const Offset(0, 7),
+                        ),
+                      ],
+                    ),
+
+                    child: Material(
+                      color: Colors.transparent,
+
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(18),
+
+                        onLongPress: () {
+                          HapticFeedback.selectionClick();
+                          final next = <int>{...selectedIds};
+                          if (next.contains(rowId)) {
+                            next.remove(rowId);
+                          } else {
+                            next.add(rowId);
+                          }
+                          ref.read(selectedMemberIdsProvider.notifier).state =
+                              next;
+                        },
+
+                        onTap: () {
+                          if (selectionMode) {
+                            HapticFeedback.selectionClick();
+                            final next = <int>{...selectedIds};
+                            if (next.contains(rowId)) {
+                              next.remove(rowId);
+                            } else {
+                              next.add(rowId);
+                            }
+                            ref.read(selectedMemberIdsProvider.notifier).state =
+                                next;
+                            return;
+                          }
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) =>
+                                  MemberProfilePage(memberId: rowId),
+                            ),
+                          ).then((_) {
+                            ref.read(refreshProvider.notifier).state++;
+                          });
+                        },
+
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 10,
+                          ),
+
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+
+                            children: [
+                              // =================================
+                              // MEMBER HEADER
+                              // =================================
+                              Row(
+                                children: [
+                                  MemberAvatar(
+                                    name: name,
+                                    photoReference:
+                                        member['photo_url']?.toString() ?? '',
+                                    radius: 20,
+                                    backgroundColor: dark
+                                        ? const Color(0xFF161F87)
+                                        : const Color(0xFFE8EAFE),
+                                    foregroundColor: dark
+                                        ? gymCanvas
+                                        : memberBlue,
+                                    fontSize: 17,
+                                  ),
+
+                                  const SizedBox(width: 11),
+
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+
+                                      children: [
+                                        Text(
+                                          name.isEmpty
+                                              ? 'Unnamed member'
+                                              : name,
+
+                                          maxLines: 1,
+
+                                          overflow: TextOverflow.ellipsis,
+
+                                          style: TextStyle(
+                                            color: dark
+                                                ? Colors.white
+                                                : Colors.black,
+                                            fontSize: 15.5,
+                                            fontWeight: FontWeight.w800,
+                                            letterSpacing: -.2,
+                                          ),
+                                        ),
+
+                                        const SizedBox(height: 2),
+
+                                        Text(
+                                          'GYMPULSE MEMBER',
+
+                                          style: TextStyle(
+                                            color: dark
+                                                ? Colors.white
+                                                : Colors.black,
+                                            fontSize: 9,
+                                            fontWeight: FontWeight.w700,
+                                            letterSpacing: 1.0,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+
+                                  const SizedBox(width: 8),
+
+                                  _memberStatusBadge(context, member, dark),
+                                  if (selectionMode) ...[
+                                    const SizedBox(width: 8),
+                                    Icon(
+                                      isSelected
+                                          ? Icons.check_circle_rounded
+                                          : Icons
+                                                .radio_button_unchecked_rounded,
+                                      color: isSelected
+                                          ? memberBlue
+                                          : secondaryText,
+                                      size: 20,
+                                    ),
+                                  ],
+                                ],
+                              ),
+
+                              const SizedBox(height: 10),
+
+                              // =================================
+                              // MEMBER INFORMATION PANEL
+                              // =================================
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 8,
+                                ),
+
+                                decoration: BoxDecoration(
+                                  color: dark
+                                      ? const Color(
+                                          0xFF30343B,
+                                        ) // Grey container in dark theme
+                                      : surfaceColor,
+
+                                  borderRadius: BorderRadius.circular(12),
+
+                                  border: Border.all(
+                                    color: dark
+                                        ? const Color(
+                                            0xFF555B64,
+                                          ) // Grey border in dark theme
+                                        : borderColor.withValues(alpha: .75),
+                                    width: 1.1,
+                                  ),
+                                ),
+
+                                child: Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Expanded(
+                                      child: _memberDetailRow(
+                                        Icons.badge_outlined,
+                                        'Member ID',
+                                        '$memberId',
+                                        dark,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: _memberDetailRow(
+                                        Icons.card_membership_rounded,
+                                        'Membership plan',
+                                        '$plan',
+                                        dark,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+
+                              const SizedBox(height: 8),
+
+                              // =================================
+                              // DUE DATE AND SESSION
+                              // =================================
+                              Wrap(
+                                spacing: 7,
+                                runSpacing: 6,
+
+                                children: [
+                                  _memberInfoBadge(
+                                    Icons.calendar_month_rounded,
+                                    'Due $dueDate',
+                                    dark,
+                                    secondaryText,
+                                    borderColor,
+                                  ),
+
+                                  _memberInfoBadge(
+                                    Icons.access_time_rounded,
+                                    '$session',
+                                    dark,
+                                    secondaryText,
+                                    borderColor,
+                                  ),
+                                ],
+                              ),
+
+                              const SizedBox(height: 9),
+
+                              Divider(
+                                height: 1,
+                                color: dark
+                                    ? const Color(0xFF000000)
+                                    : borderColor,
+                                thickness: 1,
+                              ),
+
+                              const SizedBox(height: 8),
+
+                              // =================================
+                              // PHONE AND BALANCE
+                              // =================================
+                              Row(
+                                children: [
+                                  Icon(
+                                    Icons.phone_rounded,
+                                    size: 15,
+                                    color: dark
+                                        ? const Color(0xFFB0B7C3)
+                                        : secondaryText,
+                                  ),
+
+                                  const SizedBox(width: 6),
+
+                                  Expanded(
+                                    child: Text(
+                                      '$phone',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        color: dark
+                                            ? const Color(0xFFD1D5DB)
+                                            : secondaryText,
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ),
+
+                                  const SizedBox(width: 8),
+
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 9,
+                                      vertical: 4,
+                                    ),
+
+                                    decoration: BoxDecoration(
+                                      color: dark
+                                          ? const Color(0xFF30343B)
+                                          : accent.withValues(alpha: .12),
+
+                                      borderRadius: BorderRadius.circular(12),
+
+                                      border: Border.all(
+                                        color: dark
+                                            ? const Color(0xFF555B64)
+                                            : accent.withValues(alpha: .15),
+                                      ),
+                                    ),
+
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Text(
+                                          'Balance ',
+                                          style: TextStyle(
+                                            color: dark
+                                                ? const Color(0xFFB0B7C3)
+                                                : secondaryText,
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+
+                                        Text(
+                                          inr(balance),
+                                          style: TextStyle(
+                                            color: dark
+                                                ? const Color(0xFFB9ADFF)
+                                                : gymDeepNavy,
+                                            fontSize: 14,
+                                            fontWeight: FontWeight.w900,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
                       ),
                     ),
+                  );
+                },
+              ),
             );
           },
         ),
       ],
     );
   }
-
-  Widget _buildMemberCard(
-    BuildContext context,
-    Map<String, Object?> member,
-    bool dark,
-    Color cardColor,
-    Color borderColor,
-    Color primaryText,
-    Color secondaryText,
-    Color surfaceColor,
-    Color accent,
-  ) {
-    final name = (member['name'] as String? ?? '').trim();
-    final memberId = member['member_code'] ?? '—';
-    final plan = member['plan_name'] ?? '—';
-    final phone = member['phone'] ?? '—';
-    final dueDate = shortDate(member['due_date']);
-    final sessionKey = member['training_session'] as String? ?? '';
-    final session = sessionLabels[sessionKey] ?? sessionKey;
-    final balance = _balance(member);
-
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      decoration: BoxDecoration(
-        color: cardColor,
-        borderRadius: BorderRadius.circular(23),
-        border: Border.all(color: borderColor, width: 1.1),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: dark ? .20 : .045),
-            blurRadius: 18,
-            offset: const Offset(0, 7),
-          ),
-        ],
-      ),
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(23),
-          onTap: () {
-            Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (_) =>
-                    MemberProfilePage(memberId: member['id'] as int),
-              ),
-            ).then((_) {
-              ref.read(refreshProvider.notifier).state++;
-            });
-          },
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: SingleChildScrollView(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Row(
-                    children: [
-                      MemberAvatar(
-                        name: name,
-                        photoReference:
-                            ((member['photo_url']
-                                    ?.toString()
-                                    .trim()
-                                    .isNotEmpty ==
-                                true)
-                            ? member['photo_url']!.toString().trim()
-                            : member['photo_path']?.toString().trim() ?? ''),
-                        memberCode: member['member_code'] as String? ?? '',
-                        radius: 25,
-                        backgroundColor: dark
-                            ? const Color(0xFF161F87)
-                            : const Color(0xFFE8EAFE),
-                        foregroundColor: dark ? gymCanvas : memberBlue,
-                        fontSize: 21,
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              name.isEmpty
-                                  ? 'Unnamed member'
-                                  : name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: dark ? Colors.white : Colors.black,
-                                fontSize: 17,
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: -.3,
-                              ),
-                            ),
-                            const SizedBox(height: 3),
-                            Text(
-                              'GYMPULSE MEMBER',
-                              style: TextStyle(
-                                color: secondaryText,
-                                fontSize: 10,
-                                fontWeight: FontWeight.w700,
-                                letterSpacing: 1.1,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      _memberStatusBadge(context, member, dark),
-                    ],
-                  ),
-                  const SizedBox(height: 14),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 10,
-                    ),
-                    decoration: BoxDecoration(
-                      color: dark ? const Color(0xFF30343B) : surfaceColor,
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(
-                        color: dark
-                            ? const Color(0xFF555B64)
-                            : borderColor.withValues(alpha: .75),
-                        width: 1.1,
-                      ),
-                    ),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(
-                          child: _memberDetailRow(
-                            Icons.badge_outlined,
-                            'Member ID',
-                            '$memberId',
-                            primaryText,
-                            secondaryText,
-                            dark ? Colors.white : Colors.black,
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: _memberDetailRow(
-                            Icons.card_membership_rounded,
-                            'Plan',
-                            '$plan',
-                            primaryText,
-                            secondaryText,
-                            dark ? Colors.white : Colors.black,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      _memberInfoBadge(
-                        Icons.calendar_month_rounded,
-                        'Due $dueDate',
-                        dark,
-                        secondaryText,
-                        borderColor,
-                      ),
-                      const SizedBox(width: 6),
-                      _memberInfoBadge(
-                        Icons.access_time_rounded,
-                        '$session',
-                        dark,
-                        secondaryText,
-                        borderColor,
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Icon(
-                        Icons.phone_rounded,
-                        size: 15,
-                        color: dark ? const Color(0xFFB0B7C3) : secondaryText,
-                      ),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: Text(
-                          '$phone',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: dark
-                                ? const Color(0xFFD1D5DB)
-                                : secondaryText,
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 6,
-                        ),
-                        decoration: BoxDecoration(
-                          color: dark
-                              ? const Color(0xFF30343B)
-                              : accent.withValues(alpha: .12),
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(
-                            color: dark
-                                ? const Color(0xFF555B64)
-                                : accent.withValues(alpha: .15),
-                          ),
-                        ),
-                        child: Text(
-                          inr(balance),
-                          style: TextStyle(
-                            color: dark ? Colors.white : Colors.black,
-                            fontSize: 13,
-                            fontWeight: FontWeight.w900,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
 }
 
 int _balance(Map<String, Object?> m) => memberPendingBalance(m);
 
-Widget _memberDetailRow(
-  IconData icon,
-  String label,
-  String value,
-  Color primaryText,
-  Color secondaryText,
-  Color accent,
-) {
+Widget _memberDetailRow(IconData icon, String label, String value, bool dark) {
+  final primaryTextColor = dark ? Colors.white : Colors.black;
+  final secondaryTextColor = dark
+      ? const Color(0xFF9EADC3)
+      : const Color(0xFF64748B);
+  final iconAccent = dark ? const Color(0xFF60A5FA) : const Color(0xFF2563EB);
+
   return Row(
     children: [
-      Icon(icon, size: 19, color: accent),
+      Icon(icon, size: 19, color: iconAccent),
 
       const SizedBox(width: 11),
 
@@ -2048,7 +2031,7 @@ Widget _memberDetailRow(
             Text(
               label,
               style: TextStyle(
-                color: secondaryText,
+                color: secondaryTextColor,
                 fontSize: 10,
                 fontWeight: FontWeight.w600,
                 letterSpacing: .5,
@@ -2062,7 +2045,7 @@ Widget _memberDetailRow(
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                color: primaryText,
+                color: primaryTextColor,
                 fontSize: 13,
                 fontWeight: FontWeight.w800,
               ),
@@ -2082,12 +2065,12 @@ Widget _memberInfoBadge(
   Color borderColor,
 ) {
   return Container(
-    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
 
     decoration: BoxDecoration(
       color: dark ? const Color(0xFF172438) : const Color(0xFFF5F7FC),
 
-      borderRadius: BorderRadius.circular(11),
+      borderRadius: BorderRadius.circular(9),
 
       border: Border.all(color: borderColor.withValues(alpha: .7)),
     ),
@@ -2095,7 +2078,7 @@ Widget _memberInfoBadge(
     child: Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Icon(icon, size: 15, color: dark ? Colors.white : Colors.black),
+        Icon(icon, size: 15, color: const Color(0xFF0036A8)),
 
         const SizedBox(width: 6),
 
@@ -2118,10 +2101,15 @@ Widget _memberStatusBadge(
   bool dark,
 ) {
   final due = member['due_date'] as String;
-
   final today = DateTime.now().toIso8601String().substring(0, 10);
+  final thirtyDaysAgo = DateTime.now()
+      .subtract(const Duration(days: 30))
+      .toIso8601String()
+      .substring(0, 10);
 
-  final label = member['status'] == 'FROZEN'
+  final label =
+      member['status'] == 'FROZEN' ||
+          (member['status'] == 'ACTIVE' && due.compareTo(thirtyDaysAgo) <= 0)
       ? 'Frozen'
       : due.compareTo(today) < 0
       ? 'Expired'
@@ -2138,7 +2126,7 @@ Widget _memberStatusBadge(
       : const Color(0xFFEF4444);
 
   return Container(
-    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
 
     decoration: BoxDecoration(
       color: color.withValues(alpha: dark ? .16 : .12),
@@ -2192,7 +2180,13 @@ Widget _memberInfo(IconData icon, String text) {
 Widget _status(BuildContext context, Map<String, Object?> m) {
   final due = m['due_date'] as String;
   final today = DateTime.now().toIso8601String().substring(0, 10);
-  final label = m['status'] == 'FROZEN'
+  final thirtyDaysAgo = DateTime.now()
+      .subtract(const Duration(days: 30))
+      .toIso8601String()
+      .substring(0, 10);
+  final label =
+      m['status'] == 'FROZEN' ||
+          (m['status'] == 'ACTIVE' && due.compareTo(thirtyDaysAgo) <= 0)
       ? 'Frozen'
       : due.compareTo(today) < 0
       ? 'Expired'

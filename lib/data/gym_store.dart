@@ -5,6 +5,7 @@ import 'package:cryptography/cryptography.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
+import 'package:intl/intl.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -66,56 +67,6 @@ int memberPendingBalance(Map<String, Object?> m) {
   return balance > 0 ? balance : 0;
 }
 
-class TrainingSessionData {
-  final String key;
-  final String name;
-  final String startTime;
-  final String endTime;
-  final bool showTime;
-
-  const TrainingSessionData({
-    required this.key,
-    required this.name,
-    this.startTime = '',
-    this.endTime = '',
-    this.showTime = true,
-  });
-
-  Map<String, dynamic> toJson() => {
-        'key': key,
-        'name': name,
-        'startTime': startTime,
-        'endTime': endTime,
-        'showTime': showTime,
-      };
-
-  factory TrainingSessionData.fromJson(
-    Map<String, dynamic> json,
-    String defaultKey,
-  ) {
-    return TrainingSessionData(
-      key: (json['key'] as String?)?.isNotEmpty == true
-          ? json['key'] as String
-          : defaultKey,
-      name: (json['name'] as String?) ?? (json['label'] as String?) ?? '',
-      startTime: (json['startTime'] as String?) ?? '',
-      endTime: (json['endTime'] as String?) ?? '',
-      showTime: (json['showTime'] as bool?) ?? true,
-    );
-  }
-
-  String get displayLabel {
-    if (showTime && startTime.isNotEmpty && endTime.isNotEmpty) {
-      return '$name ($startTime – $endTime)';
-    } else if (showTime && startTime.isNotEmpty) {
-      return '$name ($startTime)';
-    } else if (showTime && endTime.isNotEmpty) {
-      return '$name (Until $endTime)';
-    }
-    return name;
-  }
-}
-
 class GymStore {
   GymStore._(this.db, this.prefs, this._directory, this.tenantId);
   Database db;
@@ -125,30 +76,10 @@ class GymStore {
   static const _uuid = Uuid();
   static const _pinIterations = 260000;
   static const defaultTrainingSessionLabels = <String, String>{
-    'AM': 'AM · Morning',
-    'PM': 'PM · Evening',
+    'AM': 'AM Â· Morning',
+    'PM': 'PM Â· Evening',
     'Full day': 'Full day',
   };
-  static final defaultTrainingSessions = <TrainingSessionData>[
-    const TrainingSessionData(
-      key: 'AM',
-      name: 'AM · Morning',
-      startTime: '06:00 AM',
-      endTime: '10:00 AM',
-    ),
-    const TrainingSessionData(
-      key: 'PM',
-      name: 'PM · Evening',
-      startTime: '04:00 PM',
-      endTime: '09:00 PM',
-    ),
-    const TrainingSessionData(
-      key: 'Full day',
-      name: 'Full day',
-      startTime: '06:00 AM',
-      endTime: '10:00 PM',
-    ),
-  ];
   String get _rememberedSessionKey => 'auth.remembered_session.$tenantId';
   static const cloudTables = <String>[
     'gym_profile',
@@ -1292,11 +1223,10 @@ class GymStore {
 
   Future<void> updateAdminPin(String pin) async {
     final hash = await _pinHash(pin);
-    await db.update(
-      'users',
-      {'pin_salt': hash.$1, 'pin_hash': hash.$2},
-      where: "role='ADMIN'",
-    );
+    await db.update('users', {
+      'pin_salt': hash.$1,
+      'pin_hash': hash.$2,
+    }, where: "role='ADMIN'");
     await prefs.remove('auth.failures');
     await prefs.remove('auth.lockedUntil');
   }
@@ -1334,19 +1264,31 @@ class GymStore {
     String query = '',
     String filter = 'All',
     String batch = 'All batches',
+    String plan = 'All plans',
   }) async {
-    final q = '%${query.trim().replaceAll('%', '').replaceAll('_', '')}%';
+    final rawQ = query.trim().replaceAll('%', '').replaceAll('_', '');
+    final q = '%$rawQ%';
     final today = DateTime.now().toIso8601String().substring(0, 10);
-    var where = '(m.name LIKE ? OR m.phone LIKE ? OR m.member_code LIKE ?)';
+    final thirtyDaysAgo = DateTime.now()
+        .subtract(const Duration(days: 30))
+        .toIso8601String()
+        .substring(0, 10);
+    var where = '(m.member_code LIKE ? OR m.name LIKE ? OR m.phone LIKE ?)';
     final args = <Object?>[q, q, q];
     if (filter == 'Active') {
       where += ' AND m.status=\'ACTIVE\' AND m.due_date>=?';
       args.add(today);
     }
-    if (filter == 'Frozen') where += ' AND m.status=\'FROZEN\'';
+    if (filter == 'Frozen') {
+      where +=
+          ' AND (m.status=\'FROZEN\' OR (m.status=\'ACTIVE\' AND m.due_date<=?))';
+      args.add(thirtyDaysAgo);
+    }
     if (filter == 'Expired') {
-      where += ' AND m.due_date<? AND m.status=\'ACTIVE\'';
-      args.add(today);
+      where += ' AND m.status=\'ACTIVE\' AND m.due_date<? AND m.due_date>?';
+      args
+        ..add(today)
+        ..add(thirtyDaysAgo);
     }
     if (filter == 'Due soon') {
       where += ' AND m.due_date BETWEEN ? AND ?';
@@ -1363,12 +1305,22 @@ class GymStore {
       where += ' AND m.training_session=?';
       args.add(batch);
     }
+    if (plan != 'All plans') {
+      where += ' AND p.name=?';
+      args.add(plan);
+    }
+    var orderByClause = 'm.created_at DESC,m.id DESC';
+    if (rawQ.isNotEmpty) {
+      args.addAll([q, q]);
+      orderByClause =
+          'CASE WHEN m.member_code LIKE ? THEN 1 WHEN m.name LIKE ? THEN 2 ELSE 3 END ASC, m.created_at DESC, m.id DESC';
+    }
     return db.rawQuery(
       '''SELECT m.*,p.name AS plan_name,p.price_minor,p.duration_days,
       CASE WHEN COALESCE(m.admission_minor,-1)>=0 THEN m.admission_minor ELSE p.admission_minor END AS admission_minor,
       p.discount_percent,
       COALESCE((SELECT SUM(amount_minor) FROM payments x WHERE x.member_id=m.id AND x.period_due_date=m.due_date),0) AS paid_in_period
-      FROM members m JOIN plans p ON p.id=m.plan_id WHERE $where ORDER BY m.created_at DESC,m.id DESC LIMIT 5000''',
+      FROM members m JOIN plans p ON p.id=m.plan_id WHERE $where ORDER BY $orderByClause LIMIT 5000''',
       args,
     );
   }
@@ -1534,14 +1486,61 @@ class GymStore {
     await db.transaction((txn) async {
       await txn.delete('payments', where: 'member_id=?', whereArgs: [id]);
       await txn.delete('attendance', where: 'member_id=?', whereArgs: [id]);
-      await txn.delete('membership_history', where: 'member_id=?', whereArgs: [id]);
-      await txn.delete('notification_log', where: 'member_id=?', whereArgs: [id]);
+      await txn.delete(
+        'membership_history',
+        where: 'member_id=?',
+        whereArgs: [id],
+      );
+      await txn.delete(
+        'notification_log',
+        where: 'member_id=?',
+        whereArgs: [id],
+      );
       await txn.delete('members', where: 'id=?', whereArgs: [id]);
     });
   }
 
   Future<void> deleteMemberWithPayments(int id) async {
     await deleteMember(id, deletePayments: true);
+  }
+
+  Future<void> deleteMembersBatch(Iterable<int> ids) async {
+    final idList = ids.toList();
+    if (idList.isEmpty) return;
+    await db.transaction((txn) async {
+      for (var start = 0; start < idList.length; start += 200) {
+        final chunk = idList.sublist(
+          start,
+          start + 200 > idList.length ? idList.length : start + 200,
+        );
+        final placeholders = List.filled(chunk.length, '?').join(',');
+        await txn.delete(
+          'payments',
+          where: 'member_id IN ($placeholders)',
+          whereArgs: chunk,
+        );
+        await txn.delete(
+          'attendance',
+          where: 'member_id IN ($placeholders)',
+          whereArgs: chunk,
+        );
+        await txn.delete(
+          'membership_history',
+          where: 'member_id IN ($placeholders)',
+          whereArgs: chunk,
+        );
+        await txn.delete(
+          'notification_log',
+          where: 'member_id IN ($placeholders)',
+          whereArgs: chunk,
+        );
+        await txn.delete(
+          'members',
+          where: 'id IN ($placeholders)',
+          whereArgs: chunk,
+        );
+      }
+    });
   }
 
   Future<void> savePlan(Map<String, Object?> data, {int? id}) async {
@@ -1560,25 +1559,31 @@ class GymStore {
   );
 
   Future<Map<String, int>> planDeletionImpact(int id) async {
-    final members = Sqflite.firstIntValue(
-          await db.rawQuery('SELECT COUNT(*) FROM members WHERE plan_id=?', [id]),
+    final members =
+        Sqflite.firstIntValue(
+          await db.rawQuery('SELECT COUNT(*) FROM members WHERE plan_id=?', [
+            id,
+          ]),
         ) ??
         0;
-    final payments = Sqflite.firstIntValue(
+    final payments =
+        Sqflite.firstIntValue(
           await db.rawQuery(
             'SELECT COUNT(*) FROM payments WHERE plan_id=? OR member_id IN (SELECT id FROM members WHERE plan_id=?)',
             [id, id],
           ),
         ) ??
         0;
-    final history = Sqflite.firstIntValue(
+    final history =
+        Sqflite.firstIntValue(
           await db.rawQuery(
             'SELECT COUNT(*) FROM membership_history WHERE plan_id=? OR member_id IN (SELECT id FROM members WHERE plan_id=?)',
             [id, id],
           ),
         ) ??
         0;
-    final attendance = Sqflite.firstIntValue(
+    final attendance =
+        Sqflite.firstIntValue(
           await db.rawQuery(
             'SELECT COUNT(*) FROM attendance WHERE member_id IN (SELECT id FROM members WHERE plan_id=?)',
             [id],
@@ -1595,25 +1600,31 @@ class GymStore {
 
   Future<void> deletePlan(int id, {bool deleteLinkedRecords = false}) async {
     await db.transaction((txn) async {
-      final memberCount = Sqflite.firstIntValue(
-            await txn.rawQuery('SELECT COUNT(*) FROM members WHERE plan_id=?', [id]),
+      final memberCount =
+          Sqflite.firstIntValue(
+            await txn.rawQuery('SELECT COUNT(*) FROM members WHERE plan_id=?', [
+              id,
+            ]),
           ) ??
           0;
-      final paymentCount = Sqflite.firstIntValue(
+      final paymentCount =
+          Sqflite.firstIntValue(
             await txn.rawQuery(
               'SELECT COUNT(*) FROM payments WHERE plan_id=? OR member_id IN (SELECT id FROM members WHERE plan_id=?)',
               [id, id],
             ),
           ) ??
           0;
-      final historyCount = Sqflite.firstIntValue(
+      final historyCount =
+          Sqflite.firstIntValue(
             await txn.rawQuery(
               'SELECT COUNT(*) FROM membership_history WHERE plan_id=? OR member_id IN (SELECT id FROM members WHERE plan_id=?)',
               [id, id],
             ),
           ) ??
           0;
-      final attendanceCount = Sqflite.firstIntValue(
+      final attendanceCount =
+          Sqflite.firstIntValue(
             await txn.rawQuery(
               'SELECT COUNT(*) FROM attendance WHERE member_id IN (SELECT id FROM members WHERE plan_id=?)',
               [id],
@@ -1651,6 +1662,8 @@ class GymStore {
     required int amountMinor,
     required String mode,
     required String note,
+    DateTime? renewalDate,
+    bool renewEarly = false,
   }) async {
     if (amountMinor <= 0) {
       throw ArgumentError('Payment must be greater than zero.');
@@ -1688,6 +1701,64 @@ class GymStore {
         whereArgs: [planId],
         limit: 1,
       )).first;
+      final old = DateTime.parse(due);
+      final today = DateTime.now();
+      final start = old.isAfter(today) ? old : today;
+      final nextDate =
+          renewalDate ??
+          start.add(Duration(days: plan['duration_days']! as int));
+      final next = nextDate.toIso8601String().substring(0, 10);
+
+      if (renewEarly) {
+        final renewalTotal = membershipCycleTotalMinor({
+          'price_minor': plan['price_minor'],
+          'admission_minor': 0,
+          'discount_minor': 0,
+          'discount_percent': plan['discount_percent'],
+        });
+        if (renewalTotal > 0 && amountMinor > renewalTotal) {
+          throw ArgumentError(
+            'Payment cannot exceed the renewal fee of ₹${(renewalTotal / 100).ceil()}.',
+          );
+        }
+        await txn.insert('payments', {
+          'id': newCloudSafeId(),
+          'member_id': memberId,
+          'amount_minor': amountMinor,
+          'paid_at': DateTime.now().toIso8601String(),
+          'mode': mode,
+          'note': note.trim(),
+          'receipt_no': receipt,
+          'plan_id': planId,
+          'period_due_date': next,
+        });
+        await txn.update(
+          'members',
+          {
+            'due_date': next,
+            'paid_through': (renewalTotal == 0 || amountMinor >= renewalTotal)
+                ? next
+                : '',
+            'status': 'ACTIVE',
+            'admission_minor': 0,
+            'discount_minor': 0,
+          },
+          where: 'id=?',
+          whereArgs: [memberId],
+        );
+        await txn.insert('membership_history', {
+          'id': newCloudSafeId(),
+          'member_id': memberId,
+          'plan_id': planId,
+          'event': 'RENEWAL',
+          'from_date': due,
+          'to_date': next,
+          'detail': 'Renewed after payment $receipt',
+          'created_at': DateTime.now().toIso8601String(),
+        });
+        return;
+      }
+
       final effectiveAdmission =
           (m['admission_minor'] as int?) ?? (plan['admission_minor']! as int);
       final totalDue = membershipCycleTotalMinor({
@@ -1702,7 +1773,7 @@ class GymStore {
       }
       if (amountMinor > remaining) {
         throw ArgumentError(
-          'Payment cannot exceed the pending balance of â‚¹${(remaining / 100).ceil()}.',
+          'Payment cannot exceed the pending balance of ₹${(remaining / 100).ceil()}.',
         );
       }
 
@@ -1719,13 +1790,6 @@ class GymStore {
       });
       final paid = existingPaid + amountMinor;
       if (paid >= totalDue) {
-        final old = DateTime.parse(due);
-        final today = DateTime.now();
-        final start = old.isAfter(today) ? old : today;
-        final next = start
-            .add(Duration(days: plan['duration_days']! as int))
-            .toIso8601String()
-            .substring(0, 10);
         await txn.update(
           'members',
           {
@@ -2539,10 +2603,30 @@ class GymStore {
     limit: 500,
   );
 
+  static const int maxActiveReminderRules = 2;
+
   Future<List<Map<String, Object?>>> reminderRules() =>
       db.query('reminder_rules', orderBy: 'offset_days DESC');
 
+  Future<int> activeReminderRulesCount({int? excludeId}) async {
+    final rows = await db.query(
+      'reminder_rules',
+      columns: ['id'],
+      where: excludeId == null ? 'enabled=1' : 'enabled=1 AND id!=?',
+      whereArgs: excludeId == null ? null : [excludeId],
+    );
+    return rows.length;
+  }
+
   Future<void> setReminderRule(int id, bool enabled) async {
+    if (enabled) {
+      final activeCount = await activeReminderRulesCount(excludeId: id);
+      if (activeCount >= maxActiveReminderRules) {
+        throw StateError(
+          'Maximum $maxActiveReminderRules reminder rules can be active at a time. Turn one off first.',
+        );
+      }
+    }
     await db.update(
       'reminder_rules',
       {'enabled': enabled ? 1 : 0},
@@ -2553,9 +2637,20 @@ class GymStore {
 
   Future<void> saveReminderRule(Map<String, Object?> data, {int? id}) async {
     final values = Map<String, Object?>.from(data);
+    final wantsEnabled = values['enabled'] == 1 || values['enabled'] == true;
+    if (wantsEnabled) {
+      final activeCount = await activeReminderRulesCount(excludeId: id);
+      if (activeCount >= maxActiveReminderRules) {
+        values['enabled'] = 0;
+      }
+    }
     if (id == null) {
       values['id'] = newCloudSafeId();
-      await db.insert('reminder_rules', values, conflictAlgorithm: ConflictAlgorithm.replace);
+      await db.insert(
+        'reminder_rules',
+        values,
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
     } else {
       await db.update('reminder_rules', values, where: 'id=?', whereArgs: [id]);
     }
@@ -2563,6 +2658,10 @@ class GymStore {
 
   Future<void> deleteReminderRule(int id) async {
     await db.delete('reminder_rules', where: 'id=?', whereArgs: [id]);
+  }
+
+  Future<void> deletePayment(int paymentId) async {
+    await db.delete('payments', where: 'id=?', whereArgs: [paymentId]);
   }
 
   Future<void> setSetting(String key, String value) async {
@@ -2585,111 +2684,116 @@ class GymStore {
     return rows.isEmpty ? fallback : rows.first['value']! as String;
   }
 
-  Future<List<TrainingSessionData>> getTrainingSessions() async {
-    final raw = await setting('gym.training_sessions_data.v2', '');
+  static String formatSessionTimeStr(String timeStr) {
+    if (timeStr.isEmpty) return '';
+    final parts = timeStr.split(':');
+    if (parts.length < 2) return timeStr;
+    final hour = int.tryParse(parts[0]);
+    final minute = int.tryParse(parts[1]);
+    if (hour == null || minute == null) return timeStr;
+    final dt = DateTime(2026, 1, 1, hour, minute);
+    return DateFormat('h:mm a').format(dt);
+  }
+
+  Future<Map<String, dynamic>> trainingSessionsFullConfig() async {
+    final raw = await setting('gym.training_sessions_config_v2.v1', '');
     if (raw.isNotEmpty) {
       try {
         final decoded = jsonDecode(raw);
-        if (decoded is List) {
-          final list = <TrainingSessionData>[];
-          final seenKeys = <String>{};
-          for (var i = 0; i < decoded.length; i++) {
-            final item = decoded[i];
-            if (item is Map<String, dynamic>) {
-              final parsed = TrainingSessionData.fromJson(item, 'SESSION_$i');
-              if (seenKeys.add(parsed.key)) {
-                list.add(parsed);
-              }
-            }
-          }
-          if (list.isNotEmpty) return list;
+        if (decoded is Map<String, dynamic>) {
+          return decoded;
         }
       } catch (_) {}
     }
 
-    final legacyRaw = await setting('gym.training_session_labels.v1', '');
-    if (legacyRaw.isNotEmpty) {
-      try {
-        final decoded = jsonDecode(legacyRaw);
-        if (decoded is Map) {
-          final list = <TrainingSessionData>[];
-          final seenKeys = <String>{};
-          for (final entry in decoded.entries) {
-            final k = entry.key.toString();
-            final val = entry.value.toString();
-            final defaultStart = k == 'AM'
-                ? '06:00 AM'
-                : k == 'PM'
-                    ? '04:00 PM'
-                    : '06:00 AM';
-            final defaultEnd = k == 'AM'
-                ? '10:00 AM'
-                : k == 'PM'
-                    ? '09:00 PM'
-                    : '10:00 PM';
-            if (seenKeys.add(k)) {
-              list.add(TrainingSessionData(
-                key: k,
-                name: val.trim().isNotEmpty ? val.trim() : k,
-                startTime: defaultStart,
-                endTime: defaultEnd,
-              ));
-            }
-          }
-          if (list.isNotEmpty) return list;
+    final rawOld = await setting(
+      'gym.training_session_labels.v1',
+      jsonEncode(defaultTrainingSessionLabels),
+    );
+    Map<String, String> oldLabels = Map.from(defaultTrainingSessionLabels);
+    try {
+      final decoded = jsonDecode(rawOld);
+      if (decoded is Map) {
+        for (final k in decoded.keys) {
+          oldLabels[k.toString()] = decoded[k].toString();
         }
-      } catch (_) {}
-    }
+      }
+    } catch (_) {}
 
-    return defaultTrainingSessions;
-  }
+    final List<Map<String, String>> initialSessions = [];
+    oldLabels.forEach((id, name) {
+      initialSessions.add({
+        'id': id,
+        'name': name,
+        'startTime': id == 'AM'
+            ? '06:00'
+            : id == 'PM'
+            ? '16:00'
+            : '06:00',
+        'endTime': id == 'AM'
+            ? '11:00'
+            : id == 'PM'
+            ? '21:00'
+            : '21:00',
+      });
+    });
 
-  Future<bool> showSessionTimesInDropdowns() async {
-    final val = await setting('gym.show_session_times_in_dropdowns.v1', 'true');
-    return val.toLowerCase() != 'false';
-  }
-
-  Future<void> setShowSessionTimesInDropdowns(bool show) async {
-    await setSetting('gym.show_session_times_in_dropdowns.v1', show ? 'true' : 'false');
+    return {'show_time': false, 'sessions': initialSessions};
   }
 
   Future<Map<String, String>> trainingSessionLabels() async {
-    final sessions = await getTrainingSessions();
-    final showTimes = await showSessionTimesInDropdowns();
+    final config = await trainingSessionsFullConfig();
+    final showTime = config['show_time'] == true;
+    final rawList = config['sessions'] as List? ?? [];
     final map = <String, String>{};
-    for (final s in sessions) {
-      map[s.key] = (showTimes && s.showTime) ? s.displayLabel : s.name;
+
+    for (final item in rawList) {
+      if (item is Map) {
+        final id = (item['id'] as String? ?? '').trim();
+        final name = (item['name'] as String? ?? id).trim();
+        final start = (item['startTime'] as String? ?? '').trim();
+        final end = (item['endTime'] as String? ?? '').trim();
+
+        if (id.isEmpty) continue;
+
+        if (showTime && start.isNotEmpty && end.isNotEmpty) {
+          final sFormatted = formatSessionTimeStr(start);
+          final eFormatted = formatSessionTimeStr(end);
+          map[id] = '$name ($sFormatted – $eFormatted)';
+        } else {
+          map[id] = name.isNotEmpty ? name : id;
+        }
+      }
     }
+
+    if (map.isEmpty) return defaultTrainingSessionLabels;
     return map;
   }
 
-  Future<void> saveTrainingSessions(List<TrainingSessionData> sessions) async {
-    final jsonList = sessions.map((s) => s.toJson()).toList();
-    await setSetting('gym.training_sessions_data.v2', jsonEncode(jsonList));
-
-    final legacyMap = <String, String>{};
-    for (final s in sessions) {
-      legacyMap[s.key] = s.displayLabel;
-    }
-    await setSetting('gym.training_session_labels.v1', jsonEncode(legacyMap));
+  Future<void> setTrainingSessionLabels(Map<String, String> labels) async {
+    final normalized = {
+      for (final key in defaultTrainingSessionLabels.keys)
+        key: labels[key]?.trim().isNotEmpty == true
+            ? labels[key]!.trim()
+            : defaultTrainingSessionLabels[key]!,
+    };
+    await setSetting('gym.training_session_labels.v1', jsonEncode(normalized));
   }
 
-  Future<void> setTrainingSessionLabels(Map<String, String> labels) async {
-    final current = await getTrainingSessions();
-    final updated = <TrainingSessionData>[];
-    for (final entry in labels.entries) {
-      final existing = current.firstWhere(
-        (s) => s.key == entry.key,
-        orElse: () => TrainingSessionData(key: entry.key, name: entry.value),
-      );
-      updated.add(TrainingSessionData(
-        key: existing.key,
-        name: entry.value,
-        startTime: existing.startTime,
-        endTime: existing.endTime,
-      ));
+  Future<void> saveTrainingSessionConfig({
+    required bool showTime,
+    required List<Map<String, String>> sessions,
+  }) async {
+    final config = {'show_time': showTime, 'sessions': sessions};
+    await setSetting('gym.training_sessions_config_v2.v1', jsonEncode(config));
+
+    final labelsMap = <String, String>{};
+    for (final s in sessions) {
+      final id = s['id'] ?? '';
+      final name = s['name'] ?? id;
+      if (id.isNotEmpty) labelsMap[id] = name;
     }
-    await saveTrainingSessions(updated);
+    await setSetting('gym.training_session_labels.v1', jsonEncode(labelsMap));
   }
 
   Future<Map<String, Object?>> backupData() async {

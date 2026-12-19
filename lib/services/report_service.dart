@@ -94,17 +94,13 @@ class ReportService {
         } catch (_) {}
       }
     }
-    Uint8List? logoBytes = customLogo ?? customGymLogoBytes.value;
-    if (logoBytes == null || logoBytes.isEmpty) {
-      try {
-        logoBytes = (await rootBundle.load('assets/images/gympulse_logo.png'))
-            .buffer
-            .asUint8List();
-      } catch (_) {}
-    }
-    final logo = logoBytes != null && logoBytes.isNotEmpty
-        ? pw.MemoryImage(logoBytes)
-        : null;
+    customLogo ??= customGymLogoBytes.value;
+    final logoBytes =
+        customLogo ??
+        (await rootBundle.load(
+          'assets/images/gympulse_logo.png',
+        )).buffer.asUint8List();
+    final logo = pw.MemoryImage(logoBytes);
     final techGajanaLogo = pw.MemoryImage(
       (await rootBundle.load(
         'assets/images/techgajana_logo.png',
@@ -160,9 +156,7 @@ class ReportService {
                       color: PdfColors.white,
                       borderRadius: pw.BorderRadius.circular(10),
                     ),
-                    child: logo != null
-                        ? pw.Image(logo, fit: pw.BoxFit.contain)
-                        : pw.SizedBox(),
+                    child: pw.Image(logo, fit: pw.BoxFit.contain),
                   ),
                   pw.SizedBox(width: 16),
                   pw.Expanded(

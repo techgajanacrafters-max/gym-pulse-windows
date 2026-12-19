@@ -3,11 +3,15 @@ import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/foundation.dart'
+    show debugPrint, defaultTargetPlatform, kIsWeb;
+import 'package:uuid/uuid.dart';
 
 import 'security_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'firestore_sync_service.dart';
+import 'firebase_callable.dart';
 
 class CloudGymAccess {
   const CloudGymAccess({
@@ -78,8 +82,10 @@ class FirebaseAccountService {
     String? uid,
     String? pin,
   }) async {
-    final cleanUsername =
-        username.trim().toLowerCase().replaceAll(RegExp(r'\s+'), '');
+    final cleanUsername = username.trim().toLowerCase().replaceAll(
+      RegExp(r'\s+'),
+      '',
+    );
     final cleanEmail = email.trim().toLowerCase();
     if (cleanUsername.length < 2 || cleanEmail.isEmpty) return;
     try {
@@ -90,7 +96,9 @@ class FirebaseAccountService {
         'updatedAt': FieldValue.serverTimestamp(),
       };
       if (name != null && name.trim().isNotEmpty) payload['name'] = name.trim();
-      if (tenantId != null && tenantId.trim().isNotEmpty && tenantId != 'local') {
+      if (tenantId != null &&
+          tenantId.trim().isNotEmpty &&
+          tenantId != 'local') {
         payload['tenantId'] = tenantId.trim();
       }
       if (role != null && role.trim().isNotEmpty) payload['role'] = role.trim();
@@ -116,7 +124,10 @@ class FirebaseAccountService {
     final user = auth.currentUser ?? (await auth.signInAnonymously()).user;
     if (user == null) throw StateError('Could not start Firebase sign-in.');
     if (!user.isAnonymous) {
-      if (user.email?.toLowerCase() == normalizedEmail.toLowerCase()) return;
+      if (user.email?.toLowerCase() == normalizedEmail.toLowerCase()) {
+        await _registerLoginDevice(user, const []);
+        return;
+      }
       throw StateError('This device already has a cloud account signed in.');
     }
     final credential = EmailAuthProvider.credential(
@@ -161,6 +172,10 @@ class FirebaseAccountService {
         'Firebase account connection timed out. Check internet access and retry.',
       );
     }
+    final linkedUser = auth.currentUser;
+    if (linkedUser != null && !linkedUser.isAnonymous) {
+      await _registerLoginDevice(linkedUser, const []);
+    }
   }
 
   Future<List<CloudGymAccess>> signIn({
@@ -199,11 +214,16 @@ class FirebaseAccountService {
     if (user == null) {
       throw StateError('Firebase sign-in did not return a user.');
     }
-    return _resolveAccess(
+    final gyms = await _resolveAccess(
       user: user,
       email: email,
       localWorkspaceId: localWorkspaceId,
     );
+    await _registerLoginDevice(
+      user,
+      gyms.map((gym) => gym.tenantId).toSet().toList(),
+    );
+    return gyms;
   }
 
   Future<List<CloudGymAccess>> restoreCurrentUser({
@@ -211,11 +231,36 @@ class FirebaseAccountService {
   }) async {
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) return const [];
-    return _resolveAccess(
+    final gyms = await _resolveAccess(
       user: user,
       email: user.email ?? '',
       localWorkspaceId: localWorkspaceId,
     );
+    await _registerLoginDevice(
+      user,
+      gyms.map((gym) => gym.tenantId).toSet().toList(),
+    );
+    return gyms;
+  }
+
+  Future<void> _registerLoginDevice(User user, List<String> tenantIds) async {
+    if (user.isAnonymous) return;
+    final prefs = await SharedPreferences.getInstance();
+    var deviceId = prefs.getString('auth.installation_id.v1');
+    if (deviceId == null || deviceId.isEmpty) {
+      deviceId = const Uuid().v4();
+      await prefs.setString('auth.installation_id.v1', deviceId);
+    }
+    final platform = kIsWeb ? 'web' : defaultTargetPlatform.name;
+    try {
+      await callGymFunction('registerLoginDevice', <String, Object?>{
+        'deviceId': deviceId,
+        'platform': platform,
+        'tenantIds': tenantIds,
+      }).timeout(const Duration(seconds: 10));
+    } catch (error) {
+      debugPrint('GymPulse registerLoginDevice notice: $error');
+    }
   }
 
   Future<List<CloudGymAccess>> _resolveAccess({
@@ -272,6 +317,9 @@ class FirebaseAccountService {
           'uid': user.uid,
           'staffUid': profile.id,
         });
+        // Keep a UID-to-roster pointer. This also supports accounts restored
+        // from an older Firebase project where the Auth UID changed while the
+        // staff profile kept its original document ID.
         await firestore
             .collection('users')
             .doc(user.uid)
@@ -285,24 +333,22 @@ class FirebaseAccountService {
             }, SetOptions(merge: true));
       }
     } on FirebaseException catch (error) {
+      // The normal index-based lookup remains available when an older
+      // Firestore ruleset is still published. With the current rules, this
+      // fallback recovers accounts whose index was never written.
       if (error.code != 'permission-denied') rethrow;
     }
 
-    // Recover owner access across all possible owner lookup queries
-    final queries = <Query<Map<String, dynamic>>>[
+    // Recover owner access if an older installation created the gym before it
+    // wrote the users/{uid}/gyms index document.
+    for (final query in [
       firestore.collection('gyms').where('ownerUid', isEqualTo: user.uid),
       firestore.collection('tenants').where('ownerUid', isEqualTo: user.uid),
-    ];
-    if (signedInEmail.isNotEmpty) {
-      queries.addAll([
-        firestore.collection('gyms').where('ownerEmail', isEqualTo: signedInEmail),
-        firestore.collection('gyms').where('email', isEqualTo: signedInEmail),
-        firestore.collection('tenants').where('ownerEmail', isEqualTo: signedInEmail),
-        firestore.collection('tenants').where('email', isEqualTo: signedInEmail),
-      ]);
-    }
-
-    for (final query in queries) {
+      firestore
+          .collection('gyms')
+          .where('ownerEmail', isEqualTo: signedInEmail),
+      firestore.collection('gyms').where('email', isEqualTo: signedInEmail),
+    ]) {
       try {
         final owned = await query.get();
         for (final gym in owned.docs) {
@@ -321,30 +367,43 @@ class FirebaseAccountService {
       }
     }
 
-    // Also check usernames collection for mapping by email
-    if (signedInEmail.isNotEmpty) {
-      try {
-        final usernameMappings = await firestore
-            .collection('usernames')
-            .where('email', isEqualTo: signedInEmail)
+    // Look up username_mappings for signed-in email or user display name
+    try {
+      final mappingDocs = <DocumentSnapshot>[];
+      final mappingRef = firestore
+          .collection('username_mappings')
+          .doc(signedInEmail);
+      final doc = await mappingRef.get();
+      if (doc.exists) mappingDocs.add(doc);
+
+      if (user.displayName != null && user.displayName!.trim().isNotEmpty) {
+        final nameDoc = await firestore
+            .collection('username_mappings')
+            .doc(user.displayName!.trim())
             .get();
-        for (final doc in usernameMappings.docs) {
-          final mappedTenantId = doc.data()['tenantId'] as String?;
-          if (mappedTenantId != null && mappedTenantId.isNotEmpty) {
+        if (nameDoc.exists) mappingDocs.add(nameDoc);
+      }
+
+      for (final mDoc in mappingDocs) {
+        final mData = mDoc.data() as Map<String, dynamic>?;
+        if (mData != null) {
+          final tId = mData['tenantId'] as String? ?? mData['gymId'] as String?;
+          if (tId != null && tId.isNotEmpty) {
             candidates.putIfAbsent(
-              mappedTenantId,
+              tId,
               () => {
-                'tenantId': mappedTenantId,
-                'name': doc.data()['name'] ?? 'GymPulse gym',
-                'userName': doc.data()['username'] ?? user.displayName ?? email,
-                'role': 'OWNER',
+                'tenantId': tId,
+                'userName': mData['name'] ?? user.displayName ?? signedInEmail,
+                'email': signedInEmail,
+                'role': mData['role'] ?? 'OWNER',
+                'uid': user.uid,
               },
             );
           }
         }
-      } on FirebaseException catch (error) {
-        if (error.code != 'permission-denied') rethrow;
       }
+    } on FirebaseException catch (error) {
+      if (error.code != 'permission-denied') rethrow;
     }
 
     final access = <CloudGymAccess>[];
@@ -363,74 +422,53 @@ class FirebaseAccountService {
       bool active = false;
       String? resolvedOwnerUid;
       DocumentSnapshot<Map<String, dynamic>>? gymDetails = gym;
-
-      final gymData = gym?.data() ?? const <String, dynamic>{};
-      final docOwnerUid = gymData['ownerUid'] as String?;
-      final docOwnerEmail = (gymData['ownerEmail'] ?? gymData['email'])?.toString().toLowerCase();
-      final isOwnerByEmail = signedInEmail.isNotEmpty && docOwnerEmail == signedInEmail;
-      final isOwnerByUid = user.uid == docOwnerUid;
-      final isOwnerCandidate = values['role'] == 'OWNER' || isOwnerByUid || isOwnerByEmail;
-
       if (gym?.exists == true) {
-        if (isOwnerCandidate) {
-          resolvedOwnerUid = user.uid;
-          role = 'OWNER';
-          active = true;
-          final ownerRef = gymRef.collection('gym_owners').doc(user.uid);
-          await ownerRef.set({
-            'role': 'OWNER',
-            'active': true,
-            'name': user.displayName ?? values['userName'] ?? email,
-            'email': signedInEmail,
-            'joinedAt': FieldValue.serverTimestamp(),
-          }, SetOptions(merge: true));
-
-          if (docOwnerUid != user.uid) {
-            await gymRef.set({
-              'ownerUid': user.uid,
-              if (signedInEmail.isNotEmpty) 'ownerEmail': signedInEmail,
-            }, SetOptions(merge: true));
-          }
-        } else if (docOwnerUid != null && docOwnerUid.isNotEmpty) {
-          resolvedOwnerUid = docOwnerUid;
-          final ownerRef = gymRef.collection('gym_owners').doc(docOwnerUid);
+        final ownerUid = gym?.data()?['ownerUid'] as String?;
+        if (ownerUid != null && ownerUid.isNotEmpty) {
+          resolvedOwnerUid = ownerUid;
+          final ownerRef = gymRef.collection('gym_owners').doc(ownerUid);
           final staffUid = values['staffUid'] as String? ?? user.uid;
-          final membership = await ownerRef.collection('staffs').doc(staffUid).get();
+          var membership = user.uid == ownerUid
+              ? await ownerRef.get()
+              : await ownerRef.collection('staffs').doc(staffUid).get();
+          if (user.uid == ownerUid && !membership.exists) {
+            await ownerRef.set({
+              'role': 'OWNER',
+              'active': true,
+              'name': user.displayName ?? values['userName'] ?? email,
+              'joinedAt': FieldValue.serverTimestamp(),
+            });
+            membership = await ownerRef.get();
+          }
           role = membership.data()?['role'] as String?;
           active = membership.data()?['active'] == true;
         }
       }
-
+      // Older accounts may still have their role under tenants/{id}. Keep
+      // those credentials usable while the owner migrates the workspace.
       if (!active || !{'OWNER', 'STAFF'}.contains(role)) {
         final legacyRef = firestore.doc('tenants/$tenantId');
         try {
           final legacyGym = await legacyRef.get();
-          if (legacyGym.exists) {
-            gymDetails = legacyGym;
-            final legacyData = legacyGym.data() ?? const <String, dynamic>{};
-            final legacyOwnerEmail = (legacyData['ownerEmail'] ?? legacyData['email'])?.toString().toLowerCase();
-            final legacyIsOwner = isOwnerCandidate ||
-                legacyData['ownerUid'] == user.uid ||
-                (signedInEmail.isNotEmpty && legacyOwnerEmail == signedInEmail);
-
-            if (legacyIsOwner) {
-              role = 'OWNER';
-              active = true;
-              await legacyRef.collection('memberships').doc(user.uid).set({
-                'role': 'OWNER',
-                'active': true,
-                'name': user.displayName ?? values['userName'] ?? email,
-                'joinedAt': FieldValue.serverTimestamp(),
-              }, SetOptions(merge: true));
-            } else {
-              final membership = await legacyRef
-                  .collection('memberships')
-                  .doc(user.uid)
-                  .get();
-              role = membership.data()?['role'] as String?;
-              active = membership.data()?['active'] == true;
-            }
+          gymDetails = legacyGym;
+          var membership = await legacyRef
+              .collection('memberships')
+              .doc(user.uid)
+              .get();
+          if (legacyGym.data()?['ownerUid'] == user.uid && !membership.exists) {
+            await legacyRef.collection('memberships').doc(user.uid).set({
+              'role': 'OWNER',
+              'active': true,
+              'name': user.displayName ?? values['userName'] ?? email,
+              'joinedAt': FieldValue.serverTimestamp(),
+            });
+            membership = await legacyRef
+                .collection('memberships')
+                .doc(user.uid)
+                .get();
           }
+          role = membership.data()?['role'] as String?;
+          active = membership.data()?['active'] == true;
         } on FirebaseException catch (error) {
           if (error.code != 'permission-denied') rethrow;
         }

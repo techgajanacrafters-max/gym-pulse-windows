@@ -55,29 +55,23 @@ class MemberAvatar extends StatelessWidget {
     if (reference.isEmpty) return _avatar();
 
     final activeTenant = tenantId ?? '3nAGHZPS6MztDCM7jZOU';
-    final objectKey =
-        R2AssetService.normalizeR2ObjectKey(reference, activeTenant);
+    final objectKey = R2AssetService.normalizeR2ObjectKey(
+      reference,
+      activeTenant,
+    );
 
     if (objectKey.isNotEmpty &&
         !reference.startsWith('data:') &&
         !reference.startsWith('http') &&
         !reference.contains('\\')) {
-      final presignedUrl = R2AssetService().getPresignedUrl(objectKey);
       return CircleAvatar(
         radius: radius,
         backgroundColor: backgroundColor,
         child: ClipOval(
-          child: Image.network(
-            presignedUrl,
-            width: radius * 2,
-            height: radius * 2,
-            fit: BoxFit.cover,
-            errorBuilder: (context, _, _) => FutureBuilder<Uint8List?>(
-              future: _loadPhoto(),
-              builder: (context, snapshot) => snapshot.data == null
-                  ? _fallback()
-                  : _photo(snapshot.data!),
-            ),
+          child: FutureBuilder<Uint8List?>(
+            future: _loadPhoto(),
+            builder: (context, snapshot) =>
+                snapshot.data == null ? _fallback() : _photo(snapshot.data!),
           ),
         ),
       );
@@ -103,9 +97,8 @@ class MemberAvatar extends StatelessWidget {
     }
     return FutureBuilder<Uint8List?>(
       future: R2AssetService().loadImage(reference),
-      builder: (context, snapshot) => snapshot.data == null
-          ? _avatar()
-          : _photo(snapshot.data!),
+      builder: (context, snapshot) =>
+          snapshot.data == null ? _avatar() : _photo(snapshot.data!),
     );
   }
 

@@ -24,6 +24,7 @@ import '../services/report_service.dart';
 import '../services/qr_attendance_service.dart';
 import '../services/sound_feedback.dart';
 import '../services/r2_asset_service.dart';
+import '../services/firebase_callable.dart';
 import '../widgets/member_avatar.dart';
 import '../main.dart'
     show
@@ -35,6 +36,7 @@ import '../main.dart'
 import 'member_pages.dart' show inr, shortDate;
 import 'payment_pages.dart';
 import 'uiverse_controls.dart';
+import 'refresh_action.dart';
 
 Future<void> _saveMemberQrImage(
   BuildContext context, {
@@ -250,6 +252,7 @@ class _MemberFormPageState extends ConsumerState<MemberFormPage> {
       appBar: AppBar(
         centerTitle: true,
         title: Text(widget.member == null ? 'Add member' : 'Edit member'),
+        actions: const [GymPulseRefreshAction()],
       ),
       body: FutureBuilder<List<Map<String, Object?>>>(
         future: _plansFuture,
@@ -582,6 +585,33 @@ class _MemberFormPageState extends ConsumerState<MemberFormPage> {
                               v == null ? 'Choose a membership plan.' : null,
                         ),
                         const SizedBox(height: 12),
+                        if (memberType == 'New') ...[
+                          TextFormField(
+                            controller: admissionFeeController,
+                            keyboardType: TextInputType.number,
+                            inputFormatters: [
+                              FilteringTextInputFormatter.digitsOnly,
+                            ],
+                            style: TextStyle(
+                              color: dark ? Colors.white : Colors.black,
+                            ),
+                            decoration: InputDecoration(
+                              labelText: 'Admission fee (₹) (optional)',
+                              hintText: '0',
+                              prefixIcon: const Icon(
+                                Icons.app_registration_rounded,
+                              ),
+                              helperText:
+                                  'Charged once for first-time members only.',
+                              helperStyle: TextStyle(
+                                color: dark ? Colors.white70 : Colors.black54,
+                                fontSize: 11,
+                              ),
+                            ),
+                            onChanged: (_) => setState(() {}),
+                          ),
+                          const SizedBox(height: 12),
+                        ],
                         TextFormField(
                           controller: discountController,
                           keyboardType: TextInputType.number,
@@ -1430,110 +1460,105 @@ class MemberProfilePage extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Member profile'),
-        actions: isAdmin
-            ? [
-                IconButton(
-                  tooltip: 'Edit',
-                  onPressed: () async {
-                    final m = await store.member(memberId);
-                    if (m != null && context.mounted)
-                      await Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => MemberFormPage(member: m),
-                        ),
-                      );
-                    ref.read(refreshProvider.notifier).state++;
-                  },
-                  icon: const Icon(Icons.edit_outlined),
-                ),
-                IconButton(
-                  tooltip: 'Delete member',
-                  onPressed: () async {
-                    var deletePayments = false;
-                    final confirm = await showDialog<bool>(
-                      context: context,
-                      builder: (dialogCtx) => StatefulBuilder(
-                        builder: (dialogCtx, setDialogState) => AlertDialog(
-                          title: const Text('Delete member?'),
-                          content: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              const Text(
-                                'Remove this member from the active list?',
-                              ),
-                              const SizedBox(height: 12),
-                              CheckboxListTile(
-                                contentPadding: EdgeInsets.zero,
-                                controlAffinity:
-                                    ListTileControlAffinity.leading,
-                                value: deletePayments,
-                                onChanged: (val) => setDialogState(
-                                  () => deletePayments = val ?? false,
-                                ),
-                                title: const Text(
-                                  'Also delete collected payments from this member',
-                                  style: TextStyle(fontSize: 13.5),
-                                ),
-                              ),
-                            ],
+        actions: [
+          if (isAdmin) ...[
+            IconButton(
+              tooltip: 'Edit',
+              onPressed: () async {
+                final m = await store.member(memberId);
+                if (m != null && context.mounted)
+                  await Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => MemberFormPage(member: m),
+                    ),
+                  );
+                ref.read(refreshProvider.notifier).state++;
+              },
+              icon: const Icon(Icons.edit_outlined),
+            ),
+            IconButton(
+              tooltip: 'Delete member',
+              onPressed: () async {
+                var deletePayments = false;
+                final confirm = await showDialog<bool>(
+                  context: context,
+                  builder: (dialogCtx) => StatefulBuilder(
+                    builder: (dialogCtx, setDialogState) => AlertDialog(
+                      title: const Text('Delete member?'),
+                      content: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'Remove this member from the active list?',
                           ),
-                          actions: [
-                            TextButton(
-                              onPressed: () => Navigator.pop(dialogCtx, false),
-                              child: const Text('Cancel'),
+                          const SizedBox(height: 12),
+                          CheckboxListTile(
+                            contentPadding: EdgeInsets.zero,
+                            controlAffinity: ListTileControlAffinity.leading,
+                            value: deletePayments,
+                            onChanged: (val) => setDialogState(
+                              () => deletePayments = val ?? false,
                             ),
-                            FilledButton(
-                              onPressed: () => Navigator.pop(dialogCtx, true),
-                              style: FilledButton.styleFrom(
-                                backgroundColor: const Color(0xFFEF4444),
-                              ),
-                              child: const Text('Delete'),
+                            title: const Text(
+                              'Also delete collected payments from this member',
+                              style: TextStyle(fontSize: 13.5),
                             ),
-                          ],
-                        ),
+                          ),
+                        ],
                       ),
-                    );
-                    if (confirm != true || !context.mounted) return;
-                    final memberPhotoReference =
-                        (await store.member(memberId))?['photo_url']
-                            as String? ??
-                        '';
-                    await store.deleteMember(
-                      memberId,
-                      deletePayments: deletePayments,
-                    );
-                    await ref
-                        .read(firestoreSyncProvider)
-                        .deleteCloudMember(memberId);
-                    try {
-                      if (memberPhotoReference.isNotEmpty) {
-                        await R2AssetService().deleteImage(
-                          memberPhotoReference,
-                        );
-                      }
-                    } catch (error) {
-                      debugPrint(
-                        'GymPulse could not remove member photo: $error',
-                      );
-                    }
-                    await ref.read(reminderProvider).rebuildSchedule();
-                    ref.read(refreshProvider.notifier).state++;
-                    if (context.mounted) {
-                      showMessage(
-                        context,
-                        deletePayments
-                            ? 'Member and their payments deleted.'
-                            : 'Member deleted. Collected payments kept.',
-                      );
-                      Navigator.pop(context);
-                    }
-                  },
-                  icon: const Icon(Icons.delete_outline_rounded),
-                ),
-              ]
-            : [],
+                      actions: [
+                        TextButton(
+                          onPressed: () => Navigator.pop(dialogCtx, false),
+                          child: const Text('Cancel'),
+                        ),
+                        FilledButton(
+                          onPressed: () => Navigator.pop(dialogCtx, true),
+                          style: FilledButton.styleFrom(
+                            backgroundColor: const Color(0xFFEF4444),
+                          ),
+                          child: const Text('Delete'),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+                if (confirm != true || !context.mounted) return;
+                final memberPhotoReference =
+                    (await store.member(memberId))?['photo_url'] as String? ??
+                    '';
+                await store.deleteMember(
+                  memberId,
+                  deletePayments: deletePayments,
+                );
+                await ref
+                    .read(firestoreSyncProvider)
+                    .deleteCloudMember(memberId);
+                try {
+                  if (memberPhotoReference.isNotEmpty) {
+                    await R2AssetService().deleteImage(memberPhotoReference);
+                  }
+                } catch (error) {
+                  debugPrint('GymPulse could not remove member photo: $error');
+                }
+                await ref.read(reminderProvider).rebuildSchedule();
+                ref.read(refreshProvider.notifier).state++;
+                if (context.mounted) {
+                  showMessage(
+                    context,
+                    deletePayments
+                        ? 'Member and their payments deleted.'
+                        : 'Member deleted. Collected payments kept.',
+                  );
+                  Navigator.pop(context);
+                }
+              },
+              icon: const Icon(Icons.delete_outline_rounded),
+            ),
+          ],
+          const GymPulseRefreshAction(),
+        ],
       ),
       body: FutureBuilder<Map<String, Object?>?>(
         future: store.member(memberId),
@@ -2619,11 +2644,13 @@ class AttendancePageState extends ConsumerState<AttendancePage>
     final originalOut = originalOutValue.isEmpty
         ? null
         : DateTime.parse(originalOutValue).toLocal();
+
     var visitDate = DateTime(originalIn.year, originalIn.month, originalIn.day);
     var checkInTime = TimeOfDay.fromDateTime(originalIn);
     var checkOutTime = originalOut == null
         ? null
         : TimeOfDay.fromDateTime(originalOut);
+
     final result = await showDialog<(DateTime, TimeOfDay, TimeOfDay?)>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(
@@ -2639,8 +2666,8 @@ class AttendancePageState extends ConsumerState<AttendancePage>
                   color: gymAccent,
                 ),
                 title: const Text('Date'),
-                subtitle: Text(DateFormat('EEE, d MMM yyyy').format(visitDate)),
-                trailing: const Icon(Icons.edit_outlined),
+                subtitle: Text(DateFormat('EEE, d MMM y').format(visitDate)),
+                trailing: const Icon(Icons.edit_outlined, size: 18),
                 onTap: () async {
                   final picked = await showDatePicker(
                     context: context,
@@ -2648,48 +2675,56 @@ class AttendancePageState extends ConsumerState<AttendancePage>
                     firstDate: DateTime(2020),
                     lastDate: DateTime.now().add(const Duration(days: 30)),
                   );
-                  if (picked != null)
+                  if (picked != null) {
                     setDialogState(() => visitDate = picked);
+                  }
                 },
               ),
               ListTile(
                 contentPadding: EdgeInsets.zero,
                 leading: const Icon(Icons.login_rounded, color: gymAccent),
-                title: const Text('Check-in'),
+                title: const Text('Check-in time'),
                 subtitle: Text(checkInTime.format(context)),
-                trailing: const Icon(Icons.edit_outlined),
+                trailing: const Icon(Icons.edit_outlined, size: 18),
                 onTap: () async {
                   final picked = await showTimePicker(
                     context: context,
                     initialTime: checkInTime,
                   );
-                  if (picked != null)
+                  if (picked != null) {
                     setDialogState(() => checkInTime = picked);
+                  }
                 },
               ),
               ListTile(
                 contentPadding: EdgeInsets.zero,
                 leading: const Icon(Icons.logout_rounded, color: gymAccent),
-                title: const Text('Check-out'),
+                title: const Text('Check-out time'),
                 subtitle: Text(
                   checkOutTime?.format(context) ?? 'Still checked in',
                 ),
-                trailing: const Icon(Icons.edit_outlined),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (checkOutTime != null)
+                      IconButton(
+                        icon: const Icon(Icons.clear_rounded, size: 18),
+                        onPressed: () =>
+                            setDialogState(() => checkOutTime = null),
+                      ),
+                    const Icon(Icons.edit_outlined, size: 18),
+                  ],
+                ),
                 onTap: () async {
                   final picked = await showTimePicker(
                     context: context,
                     initialTime: checkOutTime ?? checkInTime,
                   );
-                  if (picked != null)
+                  if (picked != null) {
                     setDialogState(() => checkOutTime = picked);
+                  }
                 },
               ),
-              if (checkOutTime != null)
-                TextButton.icon(
-                  onPressed: () => setDialogState(() => checkOutTime = null),
-                  icon: const Icon(Icons.restart_alt_rounded),
-                  label: const Text('Clear check-out'),
-                ),
             ],
           ),
           actions: [
@@ -2698,29 +2733,45 @@ class AttendancePageState extends ConsumerState<AttendancePage>
               child: const Text('Cancel'),
             ),
             FilledButton(
-              onPressed: () => Navigator.pop(
-                dialogContext,
-                (visitDate, checkInTime, checkOutTime),
-              ),
-              child: const Text('Save visit details'),
+              onPressed: () => Navigator.pop(dialogContext, (
+                visitDate,
+                checkInTime,
+                checkOutTime,
+              )),
+              child: const Text('Save times'),
             ),
           ],
         ),
       ),
     );
     if (result == null || !context.mounted) return;
+
     final selectedDate = result.$1;
     final selectedInTime = result.$2;
     final selectedOutTime = result.$3;
-    DateTime atTime(DateTime base, TimeOfDay time) =>
-        DateTime(base.year, base.month, base.day, time.hour, time.minute);
-    final checkIn = atTime(selectedDate, selectedInTime);
-    DateTime? checkOut = selectedOutTime == null
-        ? null
-        : atTime(selectedDate, selectedOutTime);
-    if (checkOut != null && !checkOut.isAfter(checkIn)) {
-      checkOut = checkOut.add(const Duration(days: 1));
+
+    final checkIn = DateTime(
+      selectedDate.year,
+      selectedDate.month,
+      selectedDate.day,
+      selectedInTime.hour,
+      selectedInTime.minute,
+    );
+
+    DateTime? checkOut;
+    if (selectedOutTime != null) {
+      final outDt = DateTime(
+        selectedDate.year,
+        selectedDate.month,
+        selectedDate.day,
+        selectedOutTime.hour,
+        selectedOutTime.minute,
+      );
+      checkOut = !outDt.isAfter(checkIn)
+          ? outDt.add(const Duration(days: 1))
+          : outDt;
     }
+
     try {
       await store.updateAttendanceTimes(
         attendanceId,
@@ -2728,7 +2779,6 @@ class AttendancePageState extends ConsumerState<AttendancePage>
         checkOut: checkOut,
       );
       ref.read(refreshProvider.notifier).state++;
-      if (context.mounted) showMessage(context, 'Visit updated.');
     } catch (error) {
       if (context.mounted)
         showMessage(context, 'Could not update visit: $error');
@@ -2972,7 +3022,7 @@ class AttendancePageState extends ConsumerState<AttendancePage>
                       label: const Text('Gym QR'),
                     ),
                   ),
-                  const SizedBox(width: 10),
+                  const SizedBox(width: 8),
                   Expanded(
                     child: FilledButton.icon(
                       onPressed: () =>
@@ -2981,30 +3031,29 @@ class AttendancePageState extends ConsumerState<AttendancePage>
                       label: const Text('Date & Time'),
                     ),
                   ),
-                ],
-              ),
-            ),
-          ),
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 4, 20, 5),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      style: OutlinedButton.styleFrom(
-                        minimumSize: const Size.fromHeight(45),
-                        foregroundColor: isDark ? Colors.white : null,
+                  const SizedBox(width: 8),
+                  IconButton.outlined(
+                    tooltip: showAttendanceTable ? 'Cards view' : 'Table view',
+                    style: IconButton.styleFrom(
+                      minimumSize: const Size(46, 46),
+                      foregroundColor: isDark ? Colors.white : gymAccent,
+                      side: BorderSide(
+                        color: isDark
+                            ? const Color(0xFF334155)
+                            : const Color(0xFFCBD5E1),
                       ),
-                      onPressed: () => setState(
-                        () => showAttendanceTable = !showAttendanceTable,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
                       ),
-                      icon: Icon(
-                        showAttendanceTable
-                            ? Icons.view_agenda_outlined
-                            : Icons.table_chart_outlined,
-                      ),
-                      label: Text(showAttendanceTable ? 'Cards' : 'Table'),
+                    ),
+                    onPressed: () => setState(
+                      () => showAttendanceTable = !showAttendanceTable,
+                    ),
+                    icon: Icon(
+                      showAttendanceTable
+                          ? Icons.view_agenda_outlined
+                          : Icons.table_chart_outlined,
+                      size: 20,
                     ),
                   ),
                 ],
@@ -3025,7 +3074,7 @@ class AttendancePageState extends ConsumerState<AttendancePage>
                   ),
 
                   hintText:
-                      'Search members · ${DateFormat('d MMM').format(selectedDate)}',
+                      'Search Member ID, Name or Phone · ${DateFormat('d MMM').format(selectedDate)}',
 
                   hintStyle: TextStyle(
                     color: isDark
@@ -3038,9 +3087,10 @@ class AttendancePageState extends ConsumerState<AttendancePage>
                       ? const Color(0xFF182438)
                       : const Color(0xFFEFF4FF),
 
+                  isDense: true,
                   contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 17,
+                    horizontal: 14,
+                    vertical: 8,
                   ),
 
                   enabledBorder: OutlineInputBorder(
@@ -3132,13 +3182,11 @@ class AttendancePageState extends ConsumerState<AttendancePage>
                           value: 'All sessions',
                           label: 'All sessions',
                         ),
-                        GymDropdownOption(
-                          value: 'AM',
-                          label: _sessionLabels['AM'] ?? 'AM · Morning',
-                        ),
-                        GymDropdownOption(
-                          value: 'PM',
-                          label: _sessionLabels['PM'] ?? 'PM · Evening',
+                        ..._sessionLabels.entries.map(
+                          (entry) => GymDropdownOption(
+                            value: entry.key,
+                            label: entry.value,
+                          ),
                         ),
                       ],
                       onChanged: (value) {
@@ -3208,110 +3256,74 @@ class AttendancePageState extends ConsumerState<AttendancePage>
                   ),
                 );
               }
-              final screenWidth = MediaQuery.sizeOf(context).width;
-              final isDesktop = switch (Theme.of(context).platform) {
-                TargetPlatform.windows ||
-                TargetPlatform.linux ||
-                TargetPlatform.macOS => true,
-                _ => false,
-              };
-              final crossAxisCount = isDesktop || screenWidth > 550 ? 2 : 1;
-
-              return SliverMainAxisGroup(
-                slivers: [
-                  SliverToBoxAdapter(
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 6, 20, 10),
-                      child: Row(
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 4,
-                            ),
-                            decoration: BoxDecoration(
-                              color: isDark
-                                  ? const Color(0xFF103C35)
-                                  : const Color(0xFFDDF7EC),
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            child: Text(
-                              '$presentCount Present',
-                              style: const TextStyle(
-                                color: Color(0xFF10B981),
-                                fontWeight: FontWeight.w800,
-                                fontSize: 12,
+              return SliverList(
+                delegate: SliverChildBuilderDelegate(
+                  (context, index) => index == 0
+                      ? Padding(
+                          padding: const EdgeInsets.fromLTRB(20, 6, 20, 6),
+                          child: Row(
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 4,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: isDark
+                                      ? const Color(0xFF103C35)
+                                      : const Color(0xFFDDF7EC),
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                child: Text(
+                                  '$presentCount Present',
+                                  style: const TextStyle(
+                                    color: Color(0xFF10B981),
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 12,
+                                  ),
+                                ),
                               ),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 4,
-                            ),
-                            decoration: BoxDecoration(
-                              color: isDark
-                                  ? const Color(0xFF45232C)
-                                  : const Color(0xFFFFE8E8),
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            child: Text(
-                              '${allMembers.length - presentCount} Absent',
-                              style: const TextStyle(
-                                color: Color(0xFFEF4444),
-                                fontWeight: FontWeight.w800,
-                                fontSize: 12,
+                              const SizedBox(width: 8),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 4,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: isDark
+                                      ? const Color(0xFF45232C)
+                                      : const Color(0xFFFFE8E8),
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                child: Text(
+                                  '${allMembers.length - presentCount} Absent',
+                                  style: const TextStyle(
+                                    color: Color(0xFFEF4444),
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 12,
+                                  ),
+                                ),
                               ),
-                            ),
-                          ),
-                          const Spacer(),
-                          Text(
-                            '${members.length} shown',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: Theme.of(
-                                context,
-                              ).colorScheme.onSurfaceVariant,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  crossAxisCount == 1
-                      ? SliverList.builder(
-                          itemCount: members.length,
-                          itemBuilder: (context, index) =>
-                              _attendanceMemberCard(
-                                context,
-                                store,
-                                members[index],
+                              const Spacer(),
+                              Text(
+                                '${members.length} shown',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: Theme.of(
+                                    context,
+                                  ).colorScheme.onSurfaceVariant,
+                                ),
                               ),
+                            ],
+                          ),
                         )
-                      : SliverPadding(
-                          padding: const EdgeInsets.symmetric(horizontal: 12),
-                          sliver: SliverGrid.builder(
-                            gridDelegate:
-                                SliverGridDelegateWithFixedCrossAxisCount(
-                                  crossAxisCount: crossAxisCount,
-                                  mainAxisExtent:
-                                      expandedAttendanceMemberId == null
-                                      ? 285
-                                      : 560,
-                                  crossAxisSpacing: 12,
-                                  mainAxisSpacing: 12,
-                                ),
-                            itemCount: members.length,
-                            itemBuilder: (context, index) =>
-                                _attendanceMemberCard(
-                                  context,
-                                  store,
-                                  members[index],
-                                ),
-                          ),
+                      : _attendanceMemberCard(
+                          context,
+                          store,
+                          members[index - 1],
                         ),
-                ],
+                  childCount: members.length + 1,
+                ),
               );
             },
           ),
@@ -4051,7 +4063,10 @@ class _MemberAttendanceCalendarPageState
     final store = ref.watch(gymStoreProvider);
     ref.watch(refreshProvider);
     return Scaffold(
-      appBar: AppBar(title: const Text('Member attendance')),
+      appBar: AppBar(
+        title: const Text('Member attendance'),
+        actions: const [GymPulseRefreshAction()],
+      ),
       body: FutureBuilder<Map<String, Object?>?>(
         future: store.member(widget.memberId),
         builder: (context, memberSnapshot) {
@@ -4399,470 +4414,6 @@ class _CalendarLegend extends StatelessWidget {
   );
 }
 
-class _SessionItemState {
-  final String key;
-  final TextEditingController nameController;
-  String startTime;
-  String endTime;
-  bool showTime;
-
-  _SessionItemState({
-    required this.key,
-    required String name,
-    required this.startTime,
-    required this.endTime,
-    this.showTime = true,
-  }) : nameController = TextEditingController(text: name);
-
-  void dispose() {
-    nameController.dispose();
-  }
-}
-
-class _TrainingSessionsDialog extends StatefulWidget {
-  const _TrainingSessionsDialog({
-    required this.initialSessions,
-    required this.initialShowSessionTimes,
-  });
-
-  final List<TrainingSessionData> initialSessions;
-  final bool initialShowSessionTimes;
-
-  @override
-  State<_TrainingSessionsDialog> createState() =>
-      _TrainingSessionsDialogState();
-}
-
-class _TrainingSessionsDialogState extends State<_TrainingSessionsDialog> {
-  final _formKey = GlobalKey<FormState>();
-  late final List<_SessionItemState> _items;
-  late bool _showSessionTimes;
-
-  @override
-  void initState() {
-    super.initState();
-    _showSessionTimes = widget.initialShowSessionTimes;
-    _items = widget.initialSessions
-        .map(
-          (s) => _SessionItemState(
-            key: s.key,
-            name: s.name,
-            startTime: s.startTime,
-            endTime: s.endTime,
-            showTime: s.showTime,
-          ),
-        )
-        .toList();
-    if (_items.isEmpty) {
-      _items.add(
-        _SessionItemState(
-          key: 'AM',
-          name: 'AM · Morning',
-          startTime: '06:00 AM',
-          endTime: '10:00 AM',
-          showTime: true,
-        ),
-      );
-    }
-  }
-
-  @override
-  void dispose() {
-    for (final item in _items) {
-      item.dispose();
-    }
-    super.dispose();
-  }
-
-  Future<void> _pickTime(
-    BuildContext context,
-    String currentTimeStr,
-    ValueChanged<String> onSelected,
-  ) async {
-    TimeOfDay initialTime = const TimeOfDay(hour: 8, minute: 0);
-    if (currentTimeStr.isNotEmpty) {
-      try {
-        final parts = currentTimeStr.trim().split(RegExp(r'[\s:]+'));
-        if (parts.length >= 2) {
-          int h = int.parse(parts[0]);
-          int m = int.parse(parts[1]);
-          if (parts.length >= 3) {
-            final period = parts[2].toUpperCase();
-            if (period == 'PM' && h < 12) h += 12;
-            if (period == 'AM' && h == 12) h = 0;
-          }
-          initialTime = TimeOfDay(hour: h, minute: m);
-        }
-      } catch (_) {}
-    }
-    final picked = await showTimePicker(
-      context: context,
-      initialTime: initialTime,
-    );
-    if (picked != null && mounted) {
-      final formatted = picked.format(context);
-      onSelected(formatted);
-    }
-  }
-
-  void _addSession() {
-    setState(() {
-      final id = DateTime.now().millisecondsSinceEpoch;
-      _items.add(
-        _SessionItemState(
-          key: 'SESSION_$id',
-          name: 'Session ${_items.length + 1}',
-          startTime: '06:00 AM',
-          endTime: '10:00 PM',
-          showTime: true,
-        ),
-      );
-    });
-  }
-
-  void _removeSession(int index) {
-    if (_items.length <= 1) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('At least one training session is required.'),
-        ),
-      );
-      return;
-    }
-    setState(() {
-      final removed = _items.removeAt(index);
-      removed.dispose();
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final dark = theme.brightness == Brightness.dark;
-    final cardBg = dark ? const Color(0xFF1E293B) : const Color(0xFFF8FAFC);
-    final borderColor =
-        dark ? const Color(0xFF334155) : const Color(0xFFE2E8F0);
-
-    return AlertDialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-      title: Row(
-        children: [
-          Container(
-            width: 40,
-            height: 40,
-            decoration: BoxDecoration(
-              color: gymAccent.withValues(alpha: .12),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: const Icon(Icons.schedule_rounded, color: gymAccent),
-          ),
-          const SizedBox(width: 12),
-          const Text('Training sessions'),
-        ],
-      ),
-      content: SizedBox(
-        width: 480,
-        child: Form(
-          key: _formKey,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                // Text(
-                //   'Choose the names and time slots shown for member batches and attendance filters.',
-                //   style: theme.textTheme.bodyMedium?.copyWith(
-                //     color: theme.colorScheme.onSurfaceVariant,
-                //   ),
-                // ),
-                const SizedBox(height: 14),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 2,
-                  ),
-                  decoration: BoxDecoration(
-                    color: cardBg,
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: borderColor),
-                  ),
-                  child: CheckboxListTile(
-                    value: _showSessionTimes,
-                    contentPadding: EdgeInsets.zero,
-                    activeColor: gymAccent,
-                    dense: true,
-                    title: const Text(
-                      'Show time in dropdowns',
-                      style: TextStyle(
-                        fontWeight: FontWeight.w800,
-                        fontSize: 13.5,
-                      ),
-                    ),
-                    subtitle: Text(
-                      _showSessionTimes
-                          ? 'Dropdowns will show time (e.g. Morning (06:00 AM – 10:00 AM))'
-                          : 'Dropdowns will show session names only (e.g. Morning)',
-                      style: const TextStyle(fontSize: 11.5),
-                    ),
-                    onChanged: (val) =>
-                        setState(() => _showSessionTimes = val ?? true),
-                  ),
-                ),
-                const SizedBox(height: 16),
-                for (var i = 0; i < _items.length; i++) ...[
-                  Container(
-                    margin: const EdgeInsets.only(bottom: 12),
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: cardBg,
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: borderColor),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 9,
-                                vertical: 3,
-                              ),
-                              decoration: BoxDecoration(
-                                color: gymAccent.withValues(alpha: .15),
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: Text(
-                                'Session ${i + 1}',
-                                style: const TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w800,
-                                  color: gymAccent,
-                                ),
-                              ),
-                            ),
-                            const Spacer(),
-                            if (_items.length > 1)
-                              IconButton(
-                                tooltip: 'Remove session',
-                                icon: const Icon(
-                                  Icons.delete_outline_rounded,
-                                  color: Color(0xFFEF4444),
-                                  size: 20,
-                                ),
-                                onPressed: () => _removeSession(i),
-                              ),
-                          ],
-                        ),
-                        const SizedBox(height: 10),
-                        TextFormField(
-                          controller: _items[i].nameController,
-                          maxLength: 40,
-                          decoration: InputDecoration(
-                            labelText: 'Session name *',
-                            hintText: 'e.g. Morning batch, Evening session',
-                            filled: true,
-                            fillColor: theme.colorScheme.surface,
-                            contentPadding: const EdgeInsets.symmetric(
-                              horizontal: 14,
-                              vertical: 12,
-                            ),
-                            border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                          ),
-                          validator: (value) => (value ?? '').trim().isEmpty
-                              ? 'Enter a session name.'
-                              : null,
-                          onChanged: (_) => setState(() {}),
-                        ),
-                        const SizedBox(height: 10),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: InkWell(
-                                borderRadius: BorderRadius.circular(12),
-                                onTap: () => _pickTime(
-                                  context,
-                                  _items[i].startTime,
-                                  (val) => setState(
-                                    () => _items[i].startTime = val,
-                                  ),
-                                ),
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 10,
-                                    vertical: 10,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: theme.colorScheme.surface,
-                                    borderRadius: BorderRadius.circular(12),
-                                    border: Border.all(color: borderColor),
-                                  ),
-                                  child: Row(
-                                    children: [
-                                      const Icon(
-                                        Icons.access_time_rounded,
-                                        size: 16,
-                                        color: gymAccent,
-                                      ),
-                                      const SizedBox(width: 6),
-                                      Expanded(
-                                        child: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            const Text(
-                                              'Start time',
-                                              style: TextStyle(
-                                                fontSize: 10,
-                                                fontWeight: FontWeight.w700,
-                                                color: Colors.grey,
-                                              ),
-                                            ),
-                                            const SizedBox(height: 1),
-                                            Text(
-                                              _items[i].startTime.isEmpty
-                                                  ? 'Set start'
-                                                  : _items[i].startTime,
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: const TextStyle(
-                                                fontSize: 12,
-                                                fontWeight: FontWeight.w800,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: InkWell(
-                                borderRadius: BorderRadius.circular(12),
-                                onTap: () => _pickTime(
-                                  context,
-                                  _items[i].endTime,
-                                  (val) =>
-                                      setState(() => _items[i].endTime = val),
-                                ),
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 10,
-                                    vertical: 10,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: theme.colorScheme.surface,
-                                    borderRadius: BorderRadius.circular(12),
-                                    border: Border.all(color: borderColor),
-                                  ),
-                                  child: Row(
-                                    children: [
-                                      const Icon(
-                                        Icons.access_time_filled_rounded,
-                                        size: 16,
-                                        color: gymAccent,
-                                      ),
-                                      const SizedBox(width: 6),
-                                      Expanded(
-                                        child: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            const Text(
-                                              'End time',
-                                              style: TextStyle(
-                                                fontSize: 10,
-                                                fontWeight: FontWeight.w700,
-                                                color: Colors.grey,
-                                              ),
-                                            ),
-                                            const SizedBox(height: 1),
-                                            Text(
-                                              _items[i].endTime.isEmpty
-                                                  ? 'Set end'
-                                                  : _items[i].endTime,
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: const TextStyle(
-                                                fontSize: 12,
-                                                fontWeight: FontWeight.w800,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-                const SizedBox(height: 4),
-                OutlinedButton.icon(
-                  onPressed: _addSession,
-                  style: OutlinedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    side: const BorderSide(color: gymAccent),
-                  ),
-                  icon: const Icon(Icons.add_rounded, color: gymAccent),
-                  label: const Text(
-                    'Add training session',
-                    style: TextStyle(
-                      fontWeight: FontWeight.w700,
-                      color: gymAccent,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          onPressed: () {
-            if (_formKey.currentState!.validate()) {
-              final result = _items
-                  .map(
-                    (item) => TrainingSessionData(
-                      key: item.key,
-                      name: item.nameController.text.trim(),
-                      startTime: item.startTime,
-                      endTime: item.endTime,
-                      showTime: _showSessionTimes && item.showTime,
-                    ),
-                  )
-                  .toList();
-              Navigator.pop(
-                context,
-                (sessions: result, showTimes: _showSessionTimes),
-              );
-            }
-          },
-          child: const Text('Save'),
-        ),
-      ],
-    );
-  }
-}
-
 class SettingsPage extends ConsumerWidget {
   const SettingsPage({super.key});
 
@@ -4871,24 +4422,397 @@ class SettingsPage extends ConsumerWidget {
     WidgetRef ref,
     GymStore store,
   ) async {
-    final currentSessions = await store.getTrainingSessions();
-    final showTimes = await store.showSessionTimesInDropdowns();
+    final fullConfig = await store.trainingSessionsFullConfig();
     if (!context.mounted) return;
-    final result = await showDialog<
-      ({List<TrainingSessionData> sessions, bool showTimes})
-    >(
+
+    var showTime = fullConfig['show_time'] == true;
+    final List<Map<String, String>> sessionItems = [];
+    final rawList = fullConfig['sessions'] as List? ?? [];
+
+    for (final item in rawList) {
+      if (item is Map) {
+        sessionItems.add({
+          'id':
+              item['id']?.toString() ??
+              'session_${DateTime.now().millisecondsSinceEpoch}',
+          'name': item['name']?.toString() ?? 'Session',
+          'startTime': item['startTime']?.toString() ?? '06:00',
+          'endTime': item['endTime']?.toString() ?? '11:00',
+        });
+      }
+    }
+
+    if (sessionItems.isEmpty) {
+      sessionItems.addAll([
+        {
+          'id': 'AM',
+          'name': 'Morning session',
+          'startTime': '06:00',
+          'endTime': '11:00',
+        },
+        {
+          'id': 'PM',
+          'name': 'Evening session',
+          'startTime': '16:00',
+          'endTime': '21:00',
+        },
+        {
+          'id': 'Full day',
+          'name': 'Full-day session',
+          'startTime': '06:00',
+          'endTime': '21:00',
+        },
+      ]);
+    }
+
+    final controllers = sessionItems
+        .map((s) => TextEditingController(text: s['name']))
+        .toList();
+    final formKey = GlobalKey<FormState>();
+
+    final accepted = await showDialog<bool>(
       context: context,
-      builder: (dialogContext) => _TrainingSessionsDialog(
-        initialSessions: currentSessions,
-        initialShowSessionTimes: showTimes,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, updateDialog) => AlertDialog(
+          title: const Text('Training sessions & batches'),
+          content: Form(
+            key: formKey,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // const Text(
+                  //   'Configure session names, custom batches, and optional timing shown across dropdowns and filters.',
+                  // ),
+                  const SizedBox(height: 12),
+                  CheckboxListTile(
+                    contentPadding: EdgeInsets.zero,
+                    controlAffinity: ListTileControlAffinity.leading,
+                    value: showTime,
+                    title: const Text(
+                      'Include session times in dropdowns',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 13.5,
+                      ),
+                    ),
+                    subtitle: const Text(
+                      'Shows start and end times next to session names',
+                      style: TextStyle(fontSize: 12),
+                    ),
+                    onChanged: (val) =>
+                        updateDialog(() => showTime = val ?? false),
+                  ),
+                  const Divider(height: 16),
+                  ...List.generate(sessionItems.length, (index) {
+                    final item = sessionItems[index];
+                    final controller = controllers[index];
+                    final startStr = item['startTime'] ?? '06:00';
+                    final endStr = item['endTime'] ?? '11:00';
+                    final startParts = startStr.split(':');
+                    final endParts = endStr.split(':');
+                    final startTimeVal = TimeOfDay(
+                      hour: int.tryParse(startParts[0]) ?? 6,
+                      minute:
+                          int.tryParse(
+                            startParts.length > 1 ? startParts[1] : '00',
+                          ) ??
+                          0,
+                    );
+                    final endTimeVal = TimeOfDay(
+                      hour: int.tryParse(endParts[0]) ?? 11,
+                      minute:
+                          int.tryParse(
+                            endParts.length > 1 ? endParts[1] : '00',
+                          ) ??
+                          0,
+                    );
+
+                    return Container(
+                      margin: const EdgeInsets.only(bottom: 12),
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color:
+                            Theme.of(dialogContext).brightness ==
+                                Brightness.dark
+                            ? const Color(0xFF1E293B)
+                            : const Color(0xFFF8FAFC),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color:
+                              Theme.of(dialogContext).brightness ==
+                                  Brightness.dark
+                              ? const Color(0xFF334155)
+                              : Colors.black12,
+                        ),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: TextFormField(
+                                  controller: controller,
+                                  decoration: InputDecoration(
+                                    labelText: 'Session name #${index + 1}',
+                                    isDense: true,
+                                  ),
+                                  maxLength: 40,
+                                  validator: (value) =>
+                                      (value ?? '').trim().isEmpty
+                                      ? 'Enter a session name.'
+                                      : null,
+                                ),
+                              ),
+                              if (sessionItems.length > 1)
+                                IconButton(
+                                  tooltip: 'Delete session',
+                                  icon: const Icon(
+                                    Icons.delete_outline_rounded,
+                                    color: Color(0xFFEF4444),
+                                    size: 20,
+                                  ),
+                                  onPressed: () => updateDialog(() {
+                                    controllers[index].dispose();
+                                    controllers.removeAt(index);
+                                    sessionItems.removeAt(index);
+                                  }),
+                                ),
+                            ],
+                          ),
+                          if (showTime) ...[
+                            const SizedBox(height: 8),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: InkWell(
+                                    borderRadius: BorderRadius.circular(10),
+                                    onTap: () async {
+                                      final picked = await showTimePicker(
+                                        context: dialogContext,
+                                        initialTime: startTimeVal,
+                                      );
+                                      if (picked != null) {
+                                        updateDialog(() {
+                                          final h = picked.hour
+                                              .toString()
+                                              .padLeft(2, '0');
+                                          final m = picked.minute
+                                              .toString()
+                                              .padLeft(2, '0');
+                                          item['startTime'] = '$h:$m';
+                                        });
+                                      }
+                                    },
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                        vertical: 8,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color:
+                                            Theme.of(
+                                                  dialogContext,
+                                                ).brightness ==
+                                                Brightness.dark
+                                            ? const Color(0xFF0F172A)
+                                            : Colors.white,
+                                        borderRadius: BorderRadius.circular(10),
+                                        border: Border.all(
+                                          color: Colors.black26,
+                                        ),
+                                      ),
+                                      child: Row(
+                                        children: [
+                                          const Icon(
+                                            Icons.login_rounded,
+                                            size: 16,
+                                            color: gymAccent,
+                                          ),
+                                          const SizedBox(width: 6),
+                                          Expanded(
+                                            child: Column(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.start,
+                                              children: [
+                                                const Text(
+                                                  'START TIME',
+                                                  style: TextStyle(
+                                                    fontSize: 9,
+                                                    fontWeight: FontWeight.w800,
+                                                  ),
+                                                ),
+                                                Text(
+                                                  startTimeVal.format(
+                                                    dialogContext,
+                                                  ),
+                                                  style: const TextStyle(
+                                                    fontSize: 12,
+                                                    fontWeight: FontWeight.w700,
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: InkWell(
+                                    borderRadius: BorderRadius.circular(10),
+                                    onTap: () async {
+                                      final picked = await showTimePicker(
+                                        context: dialogContext,
+                                        initialTime: endTimeVal,
+                                      );
+                                      if (picked != null) {
+                                        updateDialog(() {
+                                          final h = picked.hour
+                                              .toString()
+                                              .padLeft(2, '0');
+                                          final m = picked.minute
+                                              .toString()
+                                              .padLeft(2, '0');
+                                          item['endTime'] = '$h:$m';
+                                        });
+                                      }
+                                    },
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                        vertical: 8,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color:
+                                            Theme.of(
+                                                  dialogContext,
+                                                ).brightness ==
+                                                Brightness.dark
+                                            ? const Color(0xFF0F172A)
+                                            : Colors.white,
+                                        borderRadius: BorderRadius.circular(10),
+                                        border: Border.all(
+                                          color: Colors.black26,
+                                        ),
+                                      ),
+                                      child: Row(
+                                        children: [
+                                          const Icon(
+                                            Icons.logout_rounded,
+                                            size: 16,
+                                            color: gymAccent,
+                                          ),
+                                          const SizedBox(width: 6),
+                                          Expanded(
+                                            child: Column(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.start,
+                                              children: [
+                                                const Text(
+                                                  'END TIME',
+                                                  style: TextStyle(
+                                                    fontSize: 9,
+                                                    fontWeight: FontWeight.w800,
+                                                  ),
+                                                ),
+                                                Text(
+                                                  endTimeVal.format(
+                                                    dialogContext,
+                                                  ),
+                                                  style: const TextStyle(
+                                                    fontSize: 12,
+                                                    fontWeight: FontWeight.w700,
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ],
+                      ),
+                    );
+                  }),
+                  const SizedBox(height: 4),
+                  OutlinedButton.icon(
+                    onPressed: () => updateDialog(() {
+                      final newId =
+                          'session_${DateTime.now().millisecondsSinceEpoch}';
+                      sessionItems.add({
+                        'id': newId,
+                        'name': 'Batch ${sessionItems.length + 1}',
+                        'startTime': '06:00',
+                        'endTime': '11:00',
+                      });
+                      controllers.add(
+                        TextEditingController(
+                          text: 'Batch ${sessionItems.length + 1}',
+                        ),
+                      );
+                    }),
+                    icon: const Icon(Icons.add_rounded),
+                    label: const Text('Add session field'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () {
+                if (formKey.currentState!.validate()) {
+                  Navigator.pop(dialogContext, true);
+                }
+              },
+              child: const Text('Save sessions'),
+            ),
+          ],
+        ),
       ),
     );
-    if (result == null || !context.mounted) return;
-    await store.saveTrainingSessions(result.sessions);
-    await store.setShowSessionTimesInDropdowns(result.showTimes);
+
+    if (accepted != true) {
+      for (final c in controllers) {
+        c.dispose();
+      }
+      return;
+    }
+
+    final List<Map<String, String>> finalSessions = [];
+    for (var i = 0; i < sessionItems.length; i++) {
+      final item = sessionItems[i];
+      final newName = controllers[i].text.trim();
+      finalSessions.add({
+        'id': item['id'] ?? 'AM',
+        'name': newName.isNotEmpty ? newName : (item['name'] ?? 'Session'),
+        'startTime': item['startTime'] ?? '06:00',
+        'endTime': item['endTime'] ?? '11:00',
+      });
+      controllers[i].dispose();
+    }
+
+    await store.saveTrainingSessionConfig(
+      showTime: showTime,
+      sessions: finalSessions,
+    );
     ref.read(refreshProvider.notifier).state++;
     if (context.mounted) {
-      showMessage(context, 'Training session names updated.');
+      showMessage(context, 'Training session configuration updated.');
     }
   }
 
@@ -5473,6 +5397,23 @@ class SettingsPage extends ConsumerWidget {
                   MaterialPageRoute(builder: (_) => const AboutAppPage()),
                 ),
               ),
+              ListTile(
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 18,
+                  vertical: 5,
+                ),
+                leading: const Icon(Icons.fingerprint_rounded),
+                title: const Text('Biometric integration'),
+                subtitle: const Text(
+                  'For Biometric integration, submit your interest.',
+                ),
+                trailing: FilledButton.tonal(
+                  onPressed: () =>
+                      _openBiometricRequestDialog(context, ref, store),
+                  child: const Text('Submit a request'),
+                ),
+                onTap: () => _openBiometricRequestDialog(context, ref, store),
+              ),
             ],
           ),
         ),
@@ -5508,6 +5449,43 @@ class SettingsPage extends ConsumerWidget {
         ),
       ],
     );
+  }
+
+  Future<void> _openBiometricRequestDialog(
+    BuildContext context,
+    WidgetRef ref,
+    GymStore store,
+  ) async {
+    final profile = await store.gymProfile();
+    final session = ref.read(sessionProvider);
+    final sync = ref.read(firestoreSyncProvider);
+    final user = FirebaseAuth.instance.currentUser;
+    if (!context.mounted) return;
+
+    final gymName = (profile['name']?.toString() ?? '').trim();
+    final defaultName = (session?.name ?? '').trim().isNotEmpty
+        ? session!.name.trim()
+        : (user?.displayName ?? '').trim().isNotEmpty
+        ? user!.displayName!.trim()
+        : gymName;
+    final defaultPhone = (profile['phone']?.toString() ?? '').trim();
+    final ownerEmail = (user?.email ?? '').trim();
+
+    final submitted = await showDialog<bool>(
+      context: context,
+      builder: (_) => _BiometricRequestDialog(
+        initialName: defaultName,
+        initialPhone: defaultPhone,
+        gymId: sync.tenantId ?? store.tenantId,
+        gymName: gymName.isEmpty ? 'Gym' : gymName,
+        ownerUid: user?.uid ?? '',
+        ownerName: defaultName,
+        ownerEmail: ownerEmail,
+      ),
+    );
+    if (submitted == true && context.mounted) {
+      showMessage(context, 'Biometric integration request submitted!');
+    }
   }
 
   Future<void> _editGym(
@@ -6069,16 +6047,27 @@ class SettingsPage extends ConsumerWidget {
               .collection('gyms')
               .doc(tenantId)
               .set({
+                'gymId': tenantId,
                 'name': profile['name'],
                 'ownerName': newUsername,
-                'username': newUsername,
-                'ownerUsername': newUsername,
                 if (newEmail.isNotEmpty) 'ownerEmail': newEmail,
-                if (newEmail.isNotEmpty) 'email': newEmail,
-                'phone': profile['phone'],
-                'tagline': taglineValue,
-                'moto': motoValue,
-                'logoBase64': logoBase64,
+                'phone': (profile['phone'] as String? ?? '').isEmpty
+                    ? FieldValue.delete()
+                    : profile['phone'],
+                'address': (profile['address'] as String? ?? '').isEmpty
+                    ? FieldValue.delete()
+                    : profile['address'],
+                'tagline': taglineValue.isEmpty
+                    ? FieldValue.delete()
+                    : taglineValue,
+                'moto': motoValue.isEmpty ? FieldValue.delete() : motoValue,
+                'logoBase64': logoBase64.isEmpty
+                    ? FieldValue.delete()
+                    : logoBase64,
+                'email': FieldValue.delete(),
+                'username': FieldValue.delete(),
+                'ownerUsername': FieldValue.delete(),
+                'updatedAt': FieldValue.serverTimestamp(),
                 if (user != null) 'ownerUid': user.uid,
               }, SetOptions(merge: true));
 
@@ -6441,7 +6430,10 @@ class _EquipmentPageState extends ConsumerState<EquipmentPage> {
 
     if (_loading) {
       return Scaffold(
-        appBar: AppBar(title: const Text('Equipment')),
+        appBar: AppBar(
+          title: const Text('Equipment'),
+          actions: const [GymPulseRefreshAction()],
+        ),
         body: const Center(child: GymPulseLoader()),
       );
     }
@@ -6491,6 +6483,7 @@ class _EquipmentPageState extends ConsumerState<EquipmentPage> {
                 }
               },
             ),
+          const GymPulseRefreshAction(),
         ],
       ),
       floatingActionButton: DecoratedBox(
@@ -7292,6 +7285,244 @@ class ReminderRulesPage extends ConsumerStatefulWidget {
 }
 
 class _ReminderRulesPageState extends ConsumerState<ReminderRulesPage> {
+  bool _sendingWhatsappNow = false;
+
+  Future<void> _sendWhatsappRemindersNow(GymStore store) async {
+    if (_sendingWhatsappNow) return;
+    setState(() => _sendingWhatsappNow = true);
+    try {
+      await store.setSetting(
+        'gym.timezone_offset_minutes.v1',
+        '${DateTime.now().timeZoneOffset.inMinutes}',
+      );
+      await ref.read(firestoreSyncProvider).connect();
+      final data = await callGymFunction('sendWhatsappRemindersNow', {
+        'tenantId': ref.read(firestoreSyncProvider).tenantId ?? store.tenantId,
+      });
+      final sent = (data['sent'] as num?)?.toInt() ?? 0;
+      final skipped = (data['skipped'] as num?)?.toInt() ?? 0;
+      final reason = (data['message'] as String?)?.trim() ?? '';
+      if (mounted) {
+        showMessage(
+          context,
+          reason.isNotEmpty
+              ? reason
+              : 'WhatsApp check finished: $sent sent, $skipped skipped.',
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        showMessage(context, 'WhatsApp send failed: $e');
+      }
+    } finally {
+      if (mounted) setState(() => _sendingWhatsappNow = false);
+    }
+  }
+
+  Widget _buildWhatsappAutomationCard(
+    BuildContext context,
+    GymStore store,
+    bool dark,
+    int activeRuleCount,
+  ) {
+    final tenantId = store.tenantId;
+    return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+      stream: tenantId.isEmpty
+          ? null
+          : FirebaseFirestore.instance
+                .collection('gyms')
+                .doc(tenantId)
+                .snapshots(),
+      builder: (context, gymSnap) {
+        final gymData = gymSnap.data?.data() ?? const <String, dynamic>{};
+        final waControl = Map<String, dynamic>.from(
+          (gymData['whatsappControl'] as Map?) ?? const <String, dynamic>{},
+        );
+        final allowedByAdmin = waControl['enabled'] != false;
+        final quotaLimit = (waControl['limit'] as num?)?.toInt() ?? 400;
+        final sentCount = (waControl['sentCount'] as num?)?.toInt() ?? 0;
+        final remaining = (quotaLimit - sentCount).clamp(0, quotaLimit);
+
+        return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+          stream: FirebaseFirestore.instance
+              .collection('platform_settings')
+              .doc('whatsapp_gupshup')
+              .snapshots(),
+          builder: (context, cfgSnap) {
+            final cfg = cfgSnap.data?.data() ?? const <String, dynamic>{};
+            final templateId = (cfg['templateId'] as String? ?? '').trim();
+            final templateReady = templateId.isNotEmpty;
+
+            return FutureBuilder<String>(
+              future: store.setting('gym.whatsapp_reminders_enabled.v1', '0'),
+              builder: (context, settingSnap) {
+                final autoEnabled = settingSnap.data == '1';
+                return Container(
+                  margin: const EdgeInsets.only(bottom: 14),
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: dark ? const Color(0xFF151E2D) : Colors.white,
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(
+                      color: dark
+                          ? const Color(0xFF293950)
+                          : const Color(0xFFDCE6F5),
+                    ),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Container(
+                            width: 40,
+                            height: 40,
+                            decoration: BoxDecoration(
+                              color: const Color(
+                                0xFF25D366,
+                              ).withValues(alpha: .14),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: const Icon(
+                              Icons.chat_rounded,
+                              color: Color(0xFF16A34A),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text(
+                                  'WhatsApp Auto-Reminders',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 15,
+                                  ),
+                                ),
+                                Text(
+                                  'Gupshup · Active rules: $activeRuleCount/${GymStore.maxActiveReminderRules} max',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: Theme.of(
+                                      context,
+                                    ).colorScheme.onSurfaceVariant,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          VaultToggleSwitch(
+                            value: autoEnabled && allowedByAdmin,
+                            onChanged: (v) async {
+                              if (!allowedByAdmin && v) {
+                                showMessage(
+                                  context,
+                                  'WhatsApp API is paused by platform admin.',
+                                );
+                                return;
+                              }
+                              await store.setSetting(
+                                'gym.whatsapp_reminders_enabled.v1',
+                                v ? '1' : '0',
+                              );
+                              await store.setSetting(
+                                'gym.timezone_offset_minutes.v1',
+                                '${DateTime.now().timeZoneOffset.inMinutes}',
+                              );
+                              await ref.read(firestoreSyncProvider).connect();
+                              if (mounted) {
+                                setState(() {});
+                                showMessage(
+                                  context,
+                                  v
+                                      ? 'WhatsApp auto-reminders enabled.'
+                                      : 'WhatsApp auto-reminders paused.',
+                                );
+                              }
+                            },
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          Chip(
+                            visualDensity: VisualDensity.compact,
+                            avatar: const Icon(
+                              Icons.mark_chat_read_outlined,
+                              size: 16,
+                            ),
+                            label: Text(
+                              'Usage: $sentCount / $quotaLimit ($remaining left)',
+                            ),
+                          ),
+                          Chip(
+                            visualDensity: VisualDensity.compact,
+                            avatar: Icon(
+                              templateReady
+                                  ? Icons.verified_outlined
+                                  : Icons.hourglass_top_rounded,
+                              size: 16,
+                              color: templateReady
+                                  ? const Color(0xFF16A34A)
+                                  : const Color(0xFFD97706),
+                            ),
+                            label: Text(
+                              templateReady
+                                  ? 'Meta template approved'
+                                  : 'Template pending Meta approval',
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (!allowedByAdmin) ...[
+                        const SizedBox(height: 6),
+                        const Text(
+                          'WhatsApp sending for this gym is disabled by Superadmin.',
+                          style: TextStyle(
+                            color: Color(0xFFEF4444),
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 10),
+                      SizedBox(
+                        width: double.infinity,
+                        child: OutlinedButton.icon(
+                          onPressed: _sendingWhatsappNow || !allowedByAdmin
+                              ? null
+                              : () => _sendWhatsappRemindersNow(store),
+                          icon: _sendingWhatsappNow
+                              ? const SizedBox(
+                                  width: 16,
+                                  height: 16,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : const Icon(Icons.send_rounded, size: 18),
+                          label: Text(
+                            _sendingWhatsappNow
+                                ? 'Sending due WhatsApp reminders...'
+                                : 'Send due WhatsApp reminders now',
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            );
+          },
+        );
+      },
+    );
+  }
+
   Future<void> _editRule(GymStore store, {Map<String, Object?>? rule}) async {
     final isNew = rule == null;
     final id = rule?['id'] as int?;
@@ -7442,18 +7673,28 @@ class _ReminderRulesPageState extends ConsumerState<ReminderRulesPage> {
         ? -daysVal
         : 0;
 
+    final wantsEnabled = (rule?['enabled'] as int? ?? 1) == 1;
+    final activeCount = await store.activeReminderRulesCount(excludeId: id);
+    final blockedByLimit =
+        wantsEnabled && activeCount >= GymStore.maxActiveReminderRules;
+
     final ruleData = <String, Object?>{
       'offset_days': computedOffset,
       'time_of_day': formattedTime,
       'template': templateVal.isEmpty ? 'Your fee is due.' : templateVal,
-      'enabled': rule?['enabled'] as int? ?? 1,
+      'enabled': blockedByLimit ? 0 : (wantsEnabled ? 1 : 0),
     };
 
     await store.saveReminderRule(ruleData, id: id);
     await ref.read(reminderProvider).rebuildSchedule();
     if (mounted) {
       setState(() {});
-      showMessage(context, 'Reminder rule saved.');
+      showMessage(
+        context,
+        blockedByLimit
+            ? 'Reminder rule saved as OFF (max ${GymStore.maxActiveReminderRules} active rules).'
+            : 'Reminder rule saved.',
+      );
     }
   }
 
@@ -7496,7 +7737,10 @@ class _ReminderRulesPageState extends ConsumerState<ReminderRulesPage> {
     final store = ref.watch(gymStoreProvider);
     final dark = Theme.of(context).brightness == Brightness.dark;
     return Scaffold(
-      appBar: AppBar(title: const Text('Reminder schedule')),
+      appBar: AppBar(
+        title: const Text('Reminder schedule'),
+        actions: const [GymPulseRefreshAction()],
+      ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => _editRule(store),
         backgroundColor: gymAccent,
@@ -7512,38 +7756,55 @@ class _ReminderRulesPageState extends ConsumerState<ReminderRulesPage> {
         builder: (context, s) {
           if (!s.hasData) return const Center(child: GymPulseLoader());
           final rules = s.data!;
+          final activeRuleCount = rules.where((r) => r['enabled'] == 1).length;
           if (rules.isEmpty) {
-            return Center(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      Icons.notifications_off_outlined,
-                      size: 48,
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
-                    ),
-                    const SizedBox(height: 12),
-                    Text(
-                      'No reminder rules configured',
-                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    const Text('Tap "Add rule" below to create a schedule.'),
-                  ],
+            return ListView(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 100),
+              children: [
+                _buildWhatsappAutomationCard(
+                  context,
+                  store,
+                  dark,
+                  activeRuleCount,
                 ),
-              ),
+                Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.notifications_off_outlined,
+                        size: 48,
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                      const SizedBox(height: 12),
+                      Text(
+                        'No reminder rules configured',
+                        style: Theme.of(context).textTheme.titleMedium
+                            ?.copyWith(fontWeight: FontWeight.w800),
+                      ),
+                      const SizedBox(height: 4),
+                      const Text('Tap "Add rule" below to create a schedule.'),
+                    ],
+                  ),
+                ),
+              ],
             );
           }
           return ListView.separated(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 100),
-            itemCount: rules.length,
+            itemCount: rules.length + 1,
             separatorBuilder: (_, _) => const SizedBox(height: 10),
             itemBuilder: (context, index) {
-              final r = rules[index];
+              if (index == 0) {
+                return _buildWhatsappAutomationCard(
+                  context,
+                  store,
+                  dark,
+                  activeRuleCount,
+                );
+              }
+              final r = rules[index - 1];
               final n = r['offset_days'] as int;
               final timeStr = r['time_of_day'] as String? ?? '09:00';
               final label = n > 0
@@ -7562,7 +7823,6 @@ class _ReminderRulesPageState extends ConsumerState<ReminderRulesPage> {
                   ),
                 ),
                 child: ListTile(
-                  onTap: () => _editRule(store, rule: r),
                   contentPadding: const EdgeInsets.symmetric(
                     horizontal: 16,
                     vertical: 6,
@@ -7590,27 +7850,36 @@ class _ReminderRulesPageState extends ConsumerState<ReminderRulesPage> {
                       VaultToggleSwitch(
                         value: r['enabled'] == 1,
                         onChanged: (v) async {
-                          await store.setReminderRule(r['id'] as int, v);
-                          await ref.read(reminderProvider).rebuildSchedule();
-                          if (mounted) setState(() {});
+                          try {
+                            await store.setReminderRule(r['id'] as int, v);
+                            await ref.read(reminderProvider).rebuildSchedule();
+                            if (mounted) setState(() {});
+                          } on StateError catch (e) {
+                            if (mounted) {
+                              showMessage(context, e.message);
+                            }
+                          }
                         },
                       ),
-                      const SizedBox(width: 4),
-                      IconButton(
-                        tooltip: 'Edit rule',
-                        visualDensity: VisualDensity.compact,
-                        icon: const Icon(Icons.edit_outlined, size: 20),
-                        onPressed: () => _editRule(store, rule: r),
-                      ),
-                      IconButton(
-                        tooltip: 'Delete rule',
-                        visualDensity: VisualDensity.compact,
-                        icon: const Icon(
-                          Icons.delete_outline_rounded,
-                          size: 20,
-                          color: Color(0xFFEF4444),
-                        ),
-                        onPressed: () => _deleteRule(store, r),
+                      PopupMenuButton<String>(
+                        icon: const Icon(Icons.more_vert_rounded, size: 20),
+                        onSelected: (action) {
+                          if (action == 'edit') {
+                            _editRule(store, rule: r);
+                          } else if (action == 'delete') {
+                            _deleteRule(store, r);
+                          }
+                        },
+                        itemBuilder: (context) => const [
+                          PopupMenuItem(
+                            value: 'edit',
+                            child: Text('Edit rule'),
+                          ),
+                          PopupMenuItem(
+                            value: 'delete',
+                            child: Text('Delete rule'),
+                          ),
+                        ],
                       ),
                     ],
                   ),
@@ -7620,6 +7889,175 @@ class _ReminderRulesPageState extends ConsumerState<ReminderRulesPage> {
           );
         },
       ),
+    );
+  }
+}
+
+class _BiometricRequestDialog extends StatefulWidget {
+  const _BiometricRequestDialog({
+    required this.initialName,
+    required this.initialPhone,
+    required this.gymId,
+    required this.gymName,
+    required this.ownerUid,
+    required this.ownerName,
+    required this.ownerEmail,
+  });
+
+  final String initialName;
+  final String initialPhone;
+  final String gymId;
+  final String gymName;
+  final String ownerUid;
+  final String ownerName;
+  final String ownerEmail;
+
+  @override
+  State<_BiometricRequestDialog> createState() =>
+      _BiometricRequestDialogState();
+}
+
+class _BiometricRequestDialogState extends State<_BiometricRequestDialog> {
+  final _formKey = GlobalKey<FormState>();
+  late final TextEditingController _nameController = TextEditingController(
+    text: widget.initialName,
+  );
+  late final TextEditingController _phoneController = TextEditingController(
+    text: widget.initialPhone,
+  );
+  bool _submitting = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    _phoneController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (!(_formKey.currentState?.validate() ?? false)) return;
+    setState(() {
+      _submitting = true;
+      _error = null;
+    });
+    try {
+      await FirebaseFirestore.instance.collection('biometric_requests').add({
+        'name': _nameController.text.trim(),
+        'phone': _phoneController.text.trim(),
+        'gymId': widget.gymId,
+        'gymName': widget.gymName,
+        'ownerUid': widget.ownerUid,
+        'ownerName': widget.ownerName,
+        'ownerEmail': widget.ownerEmail,
+        'message': 'For Biometric integration, submit your interest.',
+        'status': 'pending',
+        'createdAt': FieldValue.serverTimestamp(),
+      });
+      if (mounted) Navigator.of(context).pop(true);
+    } catch (error) {
+      if (mounted) {
+        setState(() {
+          _submitting = false;
+          _error = 'Could not submit request: $error';
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Row(
+        children: [
+          Container(
+            width: 38,
+            height: 38,
+            decoration: BoxDecoration(
+              color: gymAccent.withValues(alpha: .12),
+              borderRadius: BorderRadius.circular(11),
+            ),
+            child: const Icon(
+              Icons.fingerprint_rounded,
+              color: gymAccent,
+              size: 22,
+            ),
+          ),
+          const SizedBox(width: 10),
+          const Expanded(
+            child: Text(
+              'Biometric integration',
+              style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+            ),
+          ),
+        ],
+      ),
+      content: SingleChildScrollView(
+        child: Form(
+          key: _formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'For Biometric integration, submit your interest.',
+                style: TextStyle(fontSize: 13),
+              ),
+              const SizedBox(height: 14),
+              TextFormField(
+                controller: _nameController,
+                enabled: !_submitting,
+                textCapitalization: TextCapitalization.words,
+                decoration: const InputDecoration(
+                  labelText: 'Name',
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                ),
+                validator: (v) =>
+                    (v == null || v.trim().isEmpty) ? 'Enter your name' : null,
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _phoneController,
+                enabled: !_submitting,
+                keyboardType: TextInputType.phone,
+                decoration: const InputDecoration(
+                  labelText: 'Mobile number',
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                ),
+                validator: (v) {
+                  final digits = (v ?? '').replaceAll(RegExp(r'\D'), '');
+                  if (digits.length < 7) return 'Enter a valid mobile number';
+                  return null;
+                },
+              ),
+              if (_error != null) ...[
+                const SizedBox(height: 10),
+                Text(
+                  _error!,
+                  style: const TextStyle(
+                    color: Color(0xFFEF4444),
+                    fontSize: 12,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _submitting
+              ? null
+              : () => Navigator.of(context).pop(false),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: _submitting ? null : _submit,
+          child: Text(_submitting ? 'Submitting…' : 'Submit'),
+        ),
+      ],
     );
   }
 }
@@ -7705,7 +8143,10 @@ class AboutAppPage extends StatelessWidget {
     ];
 
     return Scaffold(
-      appBar: AppBar(title: const Text('About app')),
+      appBar: AppBar(
+        title: const Text('About app'),
+        actions: const [GymPulseRefreshAction()],
+      ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 36),
         children: [
@@ -8357,6 +8798,7 @@ class _StaffPageState extends ConsumerState<StaffPage> {
               Tab(text: 'Staff accounts'),
             ],
           ),
+          actions: const [GymPulseRefreshAction()],
         ),
         body: TabBarView(
           children: [
@@ -9710,7 +10152,10 @@ class _PlansPageState extends ConsumerState<PlansPage> {
   Widget build(BuildContext context) {
     final store = ref.watch(gymStoreProvider);
     return Scaffold(
-      appBar: AppBar(title: const Text('Membership plans')),
+      appBar: AppBar(
+        title: const Text('Membership plans'),
+        actions: const [GymPulseRefreshAction()],
+      ),
       floatingActionButton: DecoratedBox(
         decoration: BoxDecoration(
           gradient: const LinearGradient(
@@ -9754,11 +10199,6 @@ class _PlansPageState extends ConsumerState<PlansPage> {
               final amount = p['price_minor'] as int? ?? 0;
               final admission = p['admission_minor'] as int? ?? 0;
               final discount = (p['discount_percent'] as num?)?.toDouble() ?? 0;
-              final discountedCycleTotal = membershipCycleTotalMinor({
-                'price_minor': amount,
-                'admission_minor': admission,
-                'discount_percent': discount,
-              });
               final description = (p['description'] as String? ?? '').trim();
               final featurePoints = _planFeaturePoints(description, days);
               final icon = days >= 365
@@ -9879,11 +10319,6 @@ class _PlansPageState extends ConsumerState<PlansPage> {
                             context,
                             Icons.payments_outlined,
                             'Plan ${inr(amount)}',
-                          ),
-                          _planFeature(
-                            context,
-                            Icons.price_check_outlined,
-                            'After discount ${inr(discountedCycleTotal)}',
                           ),
                           _planFeature(
                             context,
